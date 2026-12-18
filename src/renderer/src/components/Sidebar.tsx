@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ArchiveRestore,
   Blocks,
   ChevronRight,
   Folder,
@@ -23,6 +24,10 @@ const PINNED_KEY = 'ccli-dsh.pinnedThreads'
 interface SidebarProps {
   collapsed: boolean
   threads: ThreadSummary[]
+  archivedThreads: ThreadSummary[]
+  archivedOpen: boolean
+  onToggleArchived: () => void
+  onUnarchiveThread: (threadId: string) => void
   currentThreadId: string | null
   currentCwd: string
   status: CodexStatus
@@ -37,6 +42,7 @@ interface SidebarProps {
   onNewThreadInCwd: (cwd: string) => void
   onArchiveThread: (threadId: string) => void
   onDeleteThread: (threadId: string) => void
+  onRenameThread: (threadId: string, name: string) => void
   projects: string[]
   onArchiveProject: (cwd: string) => void
   onDeleteProject: (cwd: string) => void
@@ -87,6 +93,10 @@ function readPinnedIds(): string[] {
 export function Sidebar({
   collapsed,
   threads,
+  archivedThreads,
+  archivedOpen,
+  onToggleArchived,
+  onUnarchiveThread,
   currentThreadId,
   currentCwd,
   status,
@@ -101,6 +111,7 @@ export function Sidebar({
   onNewThreadInCwd,
   onArchiveThread,
   onDeleteThread,
+  onRenameThread,
   projects,
   onArchiveProject,
   onDeleteProject,
@@ -111,6 +122,8 @@ export function Sidebar({
   const [pinnedIds, setPinnedIds] = useState<string[]>(readPinnedIds)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
   const currentDir = normalizeCwd(currentCwd)
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
     () => new Set(currentDir ? [currentDir] : [])
@@ -221,28 +234,52 @@ export function Sidebar({
     const pinned = pinnedSet.has(thread.id)
     const menuOpen = openMenuId === thread.id
     const title = getThreadTitle(thread)
+    const renaming = renamingId === thread.id
     return (
       <div
         key={thread.id}
         className={`thread-item ${active ? 'is-active' : ''} ${menuOpen ? 'is-menu-open' : ''}`}
         role="listitem"
       >
-        <button
-          type="button"
-          className="thread-item-main"
-          onClick={() => onSelectThread(thread.id)}
-          disabled={navigationDisabled}
-          aria-current={active ? 'page' : undefined}
-          title={`${title}\n${thread.cwd || ''}`}
-        >
-          <span className="thread-item-title">{title}</span>
-          {loading ? (
-            <Loader2 size={12} className="spin thread-loading-spinner" />
-          ) : (
-            <span className="thread-item-time">{formatRelativeTime(thread.updatedAt, now)}</span>
-          )}
-          <span className={`thread-status-dot ${running ? 'is-running' : ''}`} aria-label={running ? '运行中' : '空闲'} />
-        </button>
+        {renaming ? (
+          <input
+            className="thread-rename-input"
+            value={renameValue}
+            autoFocus
+            aria-label="会话标题"
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onBlur={() => setRenamingId(null)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                const next = renameValue.trim()
+                if (next) onRenameThread(thread.id, next)
+                setRenamingId(null)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                setRenamingId(null)
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="thread-item-main"
+            onClick={() => onSelectThread(thread.id)}
+            disabled={navigationDisabled}
+            aria-current={active ? 'page' : undefined}
+            title={`${title}\n${thread.cwd || ''}`}
+          >
+            <span className="thread-item-title">{title}</span>
+            {loading ? (
+              <Loader2 size={12} className="spin thread-loading-spinner" />
+            ) : (
+              <span className="thread-item-time">{formatRelativeTime(thread.updatedAt, now)}</span>
+            )}
+            <span className={`thread-status-dot ${running ? 'is-running' : ''}`} aria-label={running ? '运行中' : '空闲'} />
+          </button>
+        )}
         <span
           role="button"
           tabIndex={0}
@@ -296,6 +333,18 @@ export function Sidebar({
                 role="menuitem"
                 className="thread-menu-item"
                 onClick={() => {
+                  setRenamingId(thread.id)
+                  setRenameValue(title)
+                  setOpenMenuId(null)
+                }}
+              >
+                重命名会话
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
                   togglePin(thread.id)
                   setOpenMenuId(null)
                 }}
@@ -327,6 +376,36 @@ export function Sidebar({
             </div>
           </>
         ) : null}
+      </div>
+    )
+  }
+
+  const renderArchivedThread = (thread: ThreadSummary): JSX.Element => {
+    const title = getThreadTitle(thread)
+    return (
+      <div className="thread-item is-archived" role="listitem">
+        <button
+          type="button"
+          className="thread-item-main"
+          onClick={() => onSelectThread(thread.id)}
+          disabled={navigationDisabled}
+          title={`${title}\n${thread.cwd || ''}`}
+        >
+          <span className="thread-item-title">{title}</span>
+          <span className="thread-item-time">{formatRelativeTime(thread.updatedAt, now)}</span>
+        </button>
+        <button
+          type="button"
+          className="thread-pin-button"
+          title="取消归档"
+          aria-label="取消归档"
+          onClick={(event) => {
+            event.stopPropagation()
+            onUnarchiveThread(thread.id)
+          }}
+        >
+          <ArchiveRestore size={12} />
+        </button>
       </div>
     )
   }
@@ -566,6 +645,28 @@ export function Sidebar({
                   <div className="thread-list-empty">还没有项目会话</div>
                 ) : null}
               </div>
+            </div>
+
+            <div className="sidebar-section">
+              <button
+                type="button"
+                className="sidebar-section-label sidebar-section-toggle"
+                onClick={onToggleArchived}
+                aria-expanded={archivedOpen}
+              >
+                <span>已归档</span>
+                <span className="thread-count">{archivedThreads.length}</span>
+                <ChevronRight size={13} className={`project-chevron ${archivedOpen ? 'is-open' : ''}`} />
+              </button>
+              {archivedOpen ? (
+                <div className="thread-list" role="list">
+                  {archivedThreads.length === 0 ? (
+                    <div className="thread-list-empty">没有已归档的会话</div>
+                  ) : (
+                    archivedThreads.map(renderArchivedThread)
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {ungroupedThreads.length > 0 ? (

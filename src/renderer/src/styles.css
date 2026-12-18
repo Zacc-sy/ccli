@@ -430,6 +430,32 @@ a {
   color: var(--text-faint);
 }
 
+.sidebar-section-toggle {
+  width: calc(100% - 20px);
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sidebar-section-toggle:hover {
+  color: var(--text-muted);
+}
+
+.sidebar-section-toggle .project-chevron {
+  transition: transform 0.12s ease;
+}
+
+.sidebar-section-toggle[aria-expanded="true"] .project-chevron {
+  transform: rotate(90deg);
+}
+
+.thread-item.is-archived .thread-item-title {
+  color: var(--text-muted);
+}
+
 .thread-count {
   font-size: 10.5px;
   font-weight: 400;
@@ -607,6 +633,21 @@ a {
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 13px;
+}
+
+.thread-rename-input {
+  flex: 1;
+  min-width: 0;
+  margin: 4px 0 4px 8px;
+  padding: 4px 7px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
 .thread-item-time {

@@ -296,12 +296,14 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       const searchTerm = optionalString(params.searchTerm, '搜索内容', 200)
       const archived = optionalBoolean(params.archived, 'archived')
       const useStateDbOnly = optionalBoolean(params.useStateDbOnly, 'useStateDbOnly')
+      const modelProviders = optionalStringArray(params.modelProviders, '模型提供方', 50, 128)
       if (limit !== undefined) clean.limit = limit
       if (cursor) clean.cursor = cursor
       if (cwd) clean.cwd = cwd
       if (searchTerm) clean.searchTerm = searchTerm
       if (archived !== undefined) clean.archived = archived
       if (useStateDbOnly !== undefined) clean.useStateDbOnly = useStateDbOnly
+      if (modelProviders) clean.modelProviders = modelProviders
       if (params.sortKey === 'updated_at' || params.sortKey === 'created_at' || params.sortKey === 'recency_at') {
         clean.sortKey = params.sortKey
       }
@@ -350,6 +352,10 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       return clean
     }
     case 'thread/archive': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/unarchive': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       return clean
     }

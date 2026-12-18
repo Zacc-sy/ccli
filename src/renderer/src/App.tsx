@@ -92,6 +92,8 @@ export function App(): JSX.Element {
   const [platform, setPlatform] = useState('')
   const [defaultCwd, setDefaultCwd] = useState('')
   const [threads, setThreads] = useState<ThreadSummary[]>([])
+  const [archivedThreads, setArchivedThreads] = useState<ThreadSummary[]>([])
+  const [archivedOpen, setArchivedOpen] = useState(false)
   const [currentThreadId, setCurrentThreadId] = useState<string | null>(null)
   const [threadState, setThreadState] = useState<UiThreadState>(() =>
     createEmptyThreadState(DRAFT_ID, '')
@@ -150,7 +152,11 @@ export function App(): JSX.Element {
       const response = await window.ccli.rpc<ThreadListResponse>('thread/list', {
         limit: THREAD_PAGE_SIZE,
         sortKey: 'updated_at',
-        sortDirection: 'desc'
+        sortDirection: 'desc',
+        // Empty array = include threads from every provider. Without this the
+        // app-server only returns sessions recorded under the default provider,
+        // which hides Z.ai / DeepSeek / Kimi sessions from the sidebar.
+        modelProviders: []
       })
       const data = Array.isArray(response?.data) ? response.data : []
       const seen = new Set<string>()
@@ -163,6 +169,29 @@ export function App(): JSX.Element {
       setThreads(unique)
     } catch {
       // Thread list is best-effort; the chat itself still works without it.
+    }
+  }, [])
+
+  const refreshArchivedThreads = useCallback(async (): Promise<void> => {
+    try {
+      const response = await window.ccli.rpc<ThreadListResponse>('thread/list', {
+        limit: THREAD_PAGE_SIZE,
+        sortKey: 'updated_at',
+        sortDirection: 'desc',
+        archived: true,
+        modelProviders: []
+      })
+      const data = Array.isArray(response?.data) ? response.data : []
+      const seen = new Set<string>()
+      const unique: ThreadSummary[] = []
+      for (const thread of data) {
+        if (!thread || typeof thread.id !== 'string' || seen.has(thread.id)) continue
+        seen.add(thread.id)
+        unique.push(thread)
+      }
+      setArchivedThreads(unique)
+    } catch {
+      // Archived list is best-effort.
     }
   }, [])
 
@@ -189,6 +218,7 @@ export function App(): JSX.Element {
           createEmptyThreadState(DRAFT_ID, nextConfig.cwd, nextConfig.model, nextConfig.modelProvider)
         )
         void refreshThreads()
+        void refreshArchivedThreads()
       } catch (error) {
         if (!disposed) addToast(errorMessage(error), 'error')
       } finally {
@@ -202,7 +232,7 @@ export function App(): JSX.Element {
         refreshTimerRef.current = null
       }
     }
-  }, [applyBootstrap, refreshThreads, addToast])
+  }, [applyBootstrap, refreshThreads, refreshArchivedThreads, addToast])
 
   useEffect(() => {
     try {
@@ -533,6 +563,13 @@ export function App(): JSX.Element {
     async (threadId: string): Promise<void> => {
       try {
         await window.ccli.rpc('thread/archive', { threadId })
+        const archived = threads.find((thread) => thread.id === threadId)
+        if (archived) {
+          setArchivedThreads((previous) => [
+            archived,
+            ...previous.filter((thread) => thread.id !== threadId)
+          ])
+        }
         setThreads((previous) => previous.filter((thread) => thread.id !== threadId))
         if (currentThreadId === threadId) resetToDraft(config.cwd)
         void refreshThreads()
@@ -541,7 +578,35 @@ export function App(): JSX.Element {
         addToast(errorMessage(error), 'error')
       }
     },
-    [currentThreadId, config.cwd, refreshThreads, resetToDraft, addToast]
+    [currentThreadId, config.cwd, refreshThreads, resetToDraft, addToast, threads]
+  )
+
+  const handleUnarchiveThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      try {
+        await window.ccli.rpc('thread/unarchive', { threadId })
+        setArchivedThreads((previous) => previous.filter((thread) => thread.id !== threadId))
+        await refreshThreads()
+        addToast('会话已取消归档')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [addToast, refreshThreads]
+  )
+
+  const handleRenameThread = useCallback(
+    async (threadId: string, name: string): Promise<void> => {
+      const trimmed = name.trim()
+      if (!trimmed) return
+      try {
+        await window.ccli.rpc('thread/name/set', { threadId, name: trimmed })
+        await refreshThreads()
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [addToast, refreshThreads]
   )
 
   const handleDeleteThread = useCallback(
@@ -551,6 +616,7 @@ export function App(): JSX.Element {
       try {
         await window.ccli.rpc('thread/delete', { threadId })
         setThreads((previous) => previous.filter((thread) => thread.id !== threadId))
+        setArchivedThreads((previous) => previous.filter((thread) => thread.id !== threadId))
         if (currentThreadId === threadId) resetToDraft(config.cwd)
         void refreshThreads()
         addToast('会话已删除', 'warning')
@@ -881,6 +947,11 @@ export function App(): JSX.Element {
         onNewThreadInCwd={handleNewThreadInCwd}
         onArchiveThread={(threadId) => void handleArchiveThread(threadId)}
         onDeleteThread={(threadId) => void handleDeleteThread(threadId)}
+        onRenameThread={(threadId, name) => void handleRenameThread(threadId, name)}
+        archivedThreads={archivedThreads}
+        archivedOpen={archivedOpen}
+        onToggleArchived={() => setArchivedOpen((open) => !open)}
+        onUnarchiveThread={(threadId) => void handleUnarchiveThread(threadId)}
         projects={settings?.projects ?? []}
         onArchiveProject={(cwd) => void handleArchiveProject(cwd)}
         onDeleteProject={(cwd) => void handleDeleteProject(cwd)}

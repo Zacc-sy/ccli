@@ -239,6 +239,17 @@ export interface PluginCatalogResponse {
   error?: string
 }
 
+export interface PluginInstallResponse {
+  authPolicy: string
+  appsNeedingAuth: Array<{
+    id: string
+    name: string
+    description?: string | null
+    category?: string | null
+    installUrl?: string | null
+  }>
+}
+
 export interface PluginDetail {
   marketplaceName: string
   marketplacePath: string | null
@@ -442,6 +453,7 @@ export type AllowedRpcMethod =
   | 'thread/read'
   | 'thread/name/set'
   | 'thread/archive'
+  | 'thread/unarchive'
   | 'thread/delete'
   | 'plugin/list'
   | 'plugin/installed'
@@ -504,6 +516,7 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/read',
   'thread/name/set',
   'thread/archive',
+  'thread/unarchive',
   'thread/delete',
   'plugin/list',
   'plugin/installed',

@@ -147,7 +147,13 @@ function TerminalTab({ cwd }: { cwd: string }): JSX.Element {
         streamStdin: true,
         streamStdoutStderr: true,
         cwd: cwd || undefined,
-        size: { rows: terminal.rows, cols: terminal.cols }
+        size: { rows: terminal.rows, cols: terminal.cols },
+        disableTimeout: true,
+        sandboxPolicy: {
+          type: 'workspaceWrite',
+          writableRoots: cwd ? [cwd] : [],
+          networkAccess: true
+        }
       })
       .then((result) => {
         setStatus('exited')

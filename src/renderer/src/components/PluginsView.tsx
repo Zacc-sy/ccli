@@ -25,6 +25,7 @@ import type {
   McpServerStatusListResponse,
   PluginCatalogEntry,
   PluginDetail,
+  PluginInstallResponse,
   PluginListResponse,
   PluginReadResponse,
   PluginSummary,
@@ -208,12 +209,16 @@ export function PluginsView({
         .map(catalogEntryToInstalled)
         .sort((a, b) => a.plugin.name.localeCompare(b.plugin.name))
     }
-    const source = installedList ?? pluginList
-    if (!source) return []
     const result: InstalledPlugin[] = []
-    for (const marketplace of source.marketplaces) {
-      for (const plugin of marketplace.plugins) {
-        if (plugin.installed) {
+    const seen = new Set<string>()
+    for (const source of [installedList, pluginList]) {
+      if (!source) continue
+      for (const marketplace of source.marketplaces) {
+        for (const plugin of marketplace.plugins) {
+          if (!plugin.installed) continue
+          const key = plugin.id || `${marketplace.name}:${plugin.name}`
+          if (seen.has(key)) continue
+          seen.add(key)
           result.push({
             plugin,
             marketplaceName: marketplace.name,
@@ -323,13 +328,24 @@ export function PluginsView({
     const id = entry.plugin.id || entry.plugin.name
     setBusyId(id)
     try {
-      await window.ccli.rpc('plugin/install', {
+      const response = await window.ccli.rpc<PluginInstallResponse>('plugin/install', {
         pluginName: entry.plugin.name,
         marketplacePath: entry.marketplacePath,
         remoteMarketplaceName: entry.marketplacePath ? null : entry.marketplaceName
       })
       await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh install' }).catch(() => undefined)
-      await refreshWithNotice(`已安装插件「${entry.plugin.name}」`, true)
+      const needingAuth = Array.isArray(response?.appsNeedingAuth) ? response.appsNeedingAuth : []
+      if (needingAuth.length > 0) {
+        const names = needingAuth.map((app) => app.name).filter(Boolean).join('、')
+        for (const app of needingAuth) {
+          if (typeof app.installUrl === 'string' && /^https?:\/\//i.test(app.installUrl)) {
+            void window.ccli.openExternal(app.installUrl).catch(() => undefined)
+          }
+        }
+        await refreshWithNotice(`插件「${entry.plugin.name}」已安装，但需要授权：${names}`, true)
+      } else {
+        await refreshWithNotice(`已安装插件「${entry.plugin.name}」`, true)
+      }
     } catch (err) {
       setError(errorMessage(err, '插件安装失败'))
     } finally {

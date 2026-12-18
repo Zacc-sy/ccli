@@ -107,6 +107,7 @@ let serviceStarted = false
 let startPromise: Promise<void> | null = null
 let quitting = false
 let pluginCatalogCache: { at: number; data: PluginCatalogResponse } | null = null
+let pluginCatalogFailure: { at: number; message: string } | null = null
 
 const settingsStore = new SettingsStore(app.getPath('userData'), defaultCwd)
 
@@ -404,6 +405,14 @@ function normalizeCatalogEntry(value: unknown): PluginCatalogEntry | null {
         ? source.type
         : 'unknown'
   const marketplaceSourceValue = marketplaceSource?.source
+  let marketplacePath: string | null = null
+  if (marketplaceSource?.sourceType === 'local' && typeof marketplaceSourceValue === 'string') {
+    // The app-server expects the marketplace manifest file, not its root
+    // directory. Bundled/runtime marketplaces keep it at
+    // <root>/.agents/plugins/marketplace.json.
+    const manifest = join(marketplaceSourceValue, '.agents', 'plugins', 'marketplace.json')
+    marketplacePath = existsSync(manifest) ? manifest : marketplaceSourceValue
+  }
   return {
     pluginId,
     name: name || pluginId.split('@')[0],
@@ -415,10 +424,7 @@ function normalizeCatalogEntry(value: unknown): PluginCatalogEntry | null {
     authPolicy: typeof item.authPolicy === 'string' ? item.authPolicy : 'ON_INSTALL',
     sourceType,
     sourcePath: typeof source?.path === 'string' ? source.path : null,
-    marketplacePath:
-      marketplaceSource?.sourceType === 'local' && typeof marketplaceSourceValue === 'string'
-        ? marketplaceSourceValue
-        : null
+    marketplacePath
   }
 }
 
@@ -447,6 +453,9 @@ async function loadPluginCatalog(force = false): Promise<PluginCatalogResponse> 
   if (!force && pluginCatalogCache && Date.now() - pluginCatalogCache.at < 20_000) {
     return pluginCatalogCache.data
   }
+  if (!force && pluginCatalogFailure && Date.now() - pluginCatalogFailure.at < 30_000) {
+    return { installed: [], available: [], error: pluginCatalogFailure.message }
+  }
   const settings = await settingsStore.load()
   const resolved = await resolveCodexBinary(settings.codexBinary)
   if (!resolved) {
@@ -456,7 +465,7 @@ async function loadPluginCatalog(force = false): Promise<PluginCatalogResponse> 
     const { stdout } = await execFileAsync(resolved.path, ['plugin', 'list', '--available', '--json'], {
       cwd: homedir(),
       env: process.env,
-      timeout: 45_000,
+      timeout: 20_000,
       maxBuffer: 96 * 1024 * 1024,
       windowsHide: true
     })
@@ -466,10 +475,13 @@ async function loadPluginCatalog(force = false): Promise<PluginCatalogResponse> 
     }
     const data = normalizePluginCatalog(JSON.parse(stdout.slice(start)))
     pluginCatalogCache = { at: Date.now(), data }
+    pluginCatalogFailure = null
     return data
   } catch (error) {
     const message = sanitizeDiagnostic(error instanceof Error ? error.message : String(error))
-    return { installed: [], available: [], error: `插件市场加载失败：${message}` }
+    const text = `插件市场加载失败：${message}；已回退到本地市场插件`
+    pluginCatalogFailure = { at: Date.now(), message: text }
+    return { installed: [], available: [], error: text }
   }
 }
 
