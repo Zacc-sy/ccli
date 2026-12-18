@@ -275,7 +275,18 @@ export function PluginsView({
   const filteredPlugins = useMemo<InstalledPlugin[]>(() => {
     const term = searchTerm.trim().toLowerCase()
     return allPlugins.filter((entry) => {
-      if (marketplaceFilter !== 'all' && entry.marketplaceName !== marketplaceFilter) {
+      if (
+        marketplaceFilter === 'official' &&
+        entry.marketplaceName !== 'openai-bundled' &&
+        entry.marketplaceName !== 'openai-primary-runtime'
+      ) {
+        return false
+      }
+      if (
+        marketplaceFilter !== 'all' &&
+        marketplaceFilter !== 'official' &&
+        entry.marketplaceName !== marketplaceFilter
+      ) {
         return false
       }
       if (!term) {
@@ -519,6 +530,24 @@ export function PluginsView({
             onClick={() => setMarketplaceFilter('all')}
           >
             全部<span>{totalCatalog.toLocaleString('zh-CN')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={marketplaceFilter === 'official'}
+            className={`plugin-filter-chip ${marketplaceFilter === 'official' ? 'is-active' : ''}`}
+            onClick={() => setMarketplaceFilter('official')}
+          >
+            OpenAI 官方
+            <span>
+              {allPlugins
+                .filter(
+                  (entry) =>
+                    entry.marketplaceName === 'openai-bundled' ||
+                    entry.marketplaceName === 'openai-primary-runtime'
+                )
+                .length.toLocaleString('zh-CN')}
+            </span>
           </button>
           {marketplaces.map((marketplace) => (
             <button
