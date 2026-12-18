@@ -130,6 +130,10 @@ export interface ThreadListResponse {
   readStates?: unknown
 }
 
+export interface TurnStartResponse {
+  turn: { id: string; [key: string]: unknown }
+}
+
 export interface ThreadResumeResponse {
   thread: ThreadSnapshot
   model?: string | null
