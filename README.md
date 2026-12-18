@@ -1,0 +1,80 @@
+# ccli-dsh
+
+一个面向本地 Codex CLI 的轻量级桌面工作台（Electron + React + TypeScript）。界面语言为中文，交互风格参考 DeepSeek Harness 的轻量设计。
+
+应用不自己实现模型能力，而是启动本机已安装的 `codex` 可执行文件：
+
+```bash
+codex app-server --listen stdio://
+```
+
+随后通过 stdio 上的 JSON-RPC（JSONL）与 Codex app-server 通信，把命令行中的会话、流式输出、工具调用和审批流程包装成桌面界面。
+
+## 功能
+
+- 多会话：会话列表、搜索、新建、切换、自动恢复最近工作目录
+- 流式对话：助手消息、思考过程、执行计划、Token 用量
+- 工具可视化：终端命令、文件修改（diff）、MCP 工具、网络搜索、图像生成
+- 会话配置：模型、推理强度、沙箱模式（只读 / 工作区可写 / 完全访问）、审批策略
+- 审批弹窗：命令执行、文件修改、额外权限、用户输入问答、MCP elicitation、旧版审批
+- 安全设计：渲染进程沙箱、CSP、IPC 来源校验、RPC 方法白名单与参数归一化、审批响应校验
+
+## 快速开始
+
+要求：Node.js 20+、已安装并登录 Codex CLI（`codex --version` 可用）。
+
+```bash
+npm install
+npm run dev          # 开发态（Electron + Vite HMR）
+npm run build        # 类型检查 + 生产构建（输出 out/）
+npm run preview      # 预览生产构建
+npm test             # 单元测试（Vitest）
+npm run package:mac  # 打包 macOS 目录版（输出 release/）
+```
+
+可选的真实 app-server 冒烟测试：
+
+```bash
+CODEX_SMOKE=1 npm run test:codex
+```
+
+## 目录结构
+
+```
+src/main/        Electron 主进程
+  index.ts         应用生命周期、窗口、IPC、Codex 服务启动
+  codex-client.ts  app-server JSON-RPC 客户端（stdio）
+  codex-binary.ts  codex 可执行文件发现与版本探测
+  rpc-policy.ts    RPC 方法白名单与参数校验
+  settings.ts      settings.json 原子读写
+  jsonl.ts         流式 JSONL 解码
+src/preload/     contextBridge 桥接（window.ccli）
+src/shared/      三端共享类型、策略映射、审批响应归一化
+src/renderer/    React 界面
+  App.tsx          应用控制器（会话、发送、通知、审批队列）
+  components/      Sidebar / ChatView / Composer / MessageItem / ToolCards / ApprovalDialog / SettingsModal 等
+  lib/             thread-state 状态归约、approval-ui、model-config、format
+scripts/         图标生成脚本
+.codex-schema-check/  Codex app-server 协议类型转储（ts-rs 生成，仅作参考）
+tests/           Vitest 单元测试与可选冒烟测试
+```
+
+## 与 Codex 的通信
+
+- 启动：`initialize`（clientInfo `ccli-dsh`）→ `initialized` → `model/list`
+- 会话：`thread/list`、`thread/start`、`thread/resume`、`thread/read`、`thread/name/set`、`thread/archive`
+- 轮次：`turn/start`、`turn/steer`、`turn/interrupt`
+- 通知：`turn/*`、`item/*`、`thread/*`、`error`、`warning`、`mcpServer/startupStatus/updated`
+- 服务器请求：命令审批、文件修改审批、权限授予、用户输入、MCP elicitation、旧版审批
+
+所有请求参数在主进程经 `rpc-policy.ts` 校验后才发送；所有审批响应在回传前经 `shared/approvals.ts` 归一化。
+
+## 已知限制
+
+- 当前仅支持文本消息输入（不含图片/音频上传）。
+- 依赖 Codex CLI 的登录状态与模型可用性；用量限制或网络问题会以通知形式显示在会话中。
+- 打包配置目前只验证了 macOS `dir` 目标。
+
+## License
+
+MIT

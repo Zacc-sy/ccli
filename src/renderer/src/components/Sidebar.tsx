@@ -77,16 +77,27 @@ export function Sidebar({
     return () => window.clearInterval(timer)
   }, [])
 
+  const uniqueThreads = useMemo(() => {
+    const seen = new Set<string>()
+    const result: ThreadSummary[] = []
+    for (const thread of threads) {
+      if (seen.has(thread.id)) continue
+      seen.add(thread.id)
+      result.push(thread)
+    }
+    return result
+  }, [threads])
+
   const filteredThreads = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    if (!needle) return threads
-    return threads.filter((thread) => {
+    if (!needle) return uniqueThreads
+    return uniqueThreads.filter((thread) => {
       const title = getThreadTitle(thread).toLowerCase()
       const preview = (thread.preview ?? '').toLowerCase()
       const cwd = (thread.cwd ?? '').toLowerCase()
       return title.includes(needle) || preview.includes(needle) || cwd.includes(needle)
     })
-  }, [query, threads])
+  }, [query, uniqueThreads])
 
   const currentFolder = getBaseName(currentCwd) || '未选择目录'
   const connected = status.state === 'connected'

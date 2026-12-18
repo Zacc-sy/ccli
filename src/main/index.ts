@@ -233,7 +233,9 @@ async function startCodexService(): Promise<void> {
 }
 
 async function buildBootstrap(): Promise<BootstrapData> {
-  if (!serviceStarted) {
+  if (startPromise) {
+    await startPromise
+  } else if (!serviceStarted) {
     await startCodexService()
   }
   const settings = await settingsStore.load()

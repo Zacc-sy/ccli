@@ -30,6 +30,7 @@ import {
   migrateOptimisticTurn,
   normalizeResumeResponse,
   removeOptimisticUserMessage,
+  removeTurn,
   type UiThreadState
 } from './lib/thread-state'
 
@@ -111,9 +112,15 @@ export function App(): JSX.Element {
         sortKey: 'updated_at',
         sortDirection: 'desc'
       })
-      if (Array.isArray(response?.data)) {
-        setThreads(response.data)
+      const data = Array.isArray(response?.data) ? response.data : []
+      const seen = new Set<string>()
+      const unique: ThreadSummary[] = []
+      for (const thread of data) {
+        if (!thread || typeof thread.id !== 'string' || seen.has(thread.id)) continue
+        seen.add(thread.id)
+        unique.push(thread)
       }
+      setThreads(unique)
     } catch {
       // Thread list is best-effort; the chat itself still works without it.
     }
@@ -320,9 +327,13 @@ export function App(): JSX.Element {
         void refreshThreads()
       } catch (error) {
         pendingTurnIdRef.current = null
-        setThreadState((previous) =>
-          removeOptimisticUserMessage(previous, pendingTurnId, clientId)
-        )
+        setThreadState((previous) => {
+          const withoutMessage = removeOptimisticUserMessage(previous, pendingTurnId, clientId)
+          const turn = withoutMessage.turns.find((entry) => entry.id === pendingTurnId)
+          return turn && turn.items.length === 0
+            ? removeTurn(withoutMessage, pendingTurnId)
+            : withoutMessage
+        })
         setComposerValue(text)
         addToast(errorMessage(error), 'error')
       } finally {
