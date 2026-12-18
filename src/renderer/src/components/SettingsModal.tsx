@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
+  Blocks,
   Box,
   FolderOpen,
   Info,
@@ -10,8 +11,12 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
+  Store,
+  Webhook,
   type LucideIcon
 } from 'lucide-react'
+import { PluginsView, type PluginTab } from './PluginsView'
 import type { JSX } from 'react'
 import type {
   AppSettings,
@@ -22,7 +27,19 @@ import type {
   ModelProviderSummary
 } from '@shared/protocol'
 
-type SettingsSection = 'model' | 'profile' | 'connection' | 'general' | 'data' | 'about'
+export type SettingsSection =
+  | 'model'
+  | 'profile'
+  | 'connection'
+  | 'general'
+  | 'data'
+  | 'about'
+  | 'plugin-installed'
+  | 'plugin-discover'
+  | 'plugin-marketplaces'
+  | 'plugin-skills'
+  | 'plugin-hooks'
+  | 'plugin-mcp'
 
 interface SettingsItem {
   id: SettingsSection
@@ -41,6 +58,17 @@ const NAV_GROUPS: SettingsGroup[] = [
     items: [
       { id: 'model', label: '模型配置', icon: Box },
       { id: 'profile', label: '配置 Profile', icon: Layers }
+    ]
+  },
+  {
+    label: '插件',
+    items: [
+      { id: 'plugin-installed', label: '已安装插件', icon: Blocks },
+      { id: 'plugin-discover', label: '发现插件', icon: Search },
+      { id: 'plugin-marketplaces', label: '插件市场', icon: Store },
+      { id: 'plugin-skills', label: '技能', icon: Sparkles },
+      { id: 'plugin-hooks', label: 'Hooks', icon: Webhook },
+      { id: 'plugin-mcp', label: 'MCP 服务器', icon: Plug }
     ]
   },
   {
@@ -66,7 +94,22 @@ const SECTION_META: Record<SettingsSection, { title: string; subtitle: string }>
   connection: { title: '连接', subtitle: '管理本地 Codex CLI 的连接方式' },
   general: { title: '常规', subtitle: '工作目录与启动行为' },
   data: { title: '工作目录', subtitle: '本地会话与项目数据' },
-  about: { title: '关于 ccli', subtitle: '版本与运行环境' }
+  about: { title: '关于 ccli', subtitle: '版本与运行环境' },
+  'plugin-installed': { title: '已安装插件', subtitle: '管理当前已安装的 Codex 插件' },
+  'plugin-discover': { title: '发现插件', subtitle: '搜索并安装新的插件' },
+  'plugin-marketplaces': { title: '插件市场', subtitle: '管理插件来源与市场' },
+  'plugin-skills': { title: '技能', subtitle: '查看与启用/禁用可用技能' },
+  'plugin-hooks': { title: 'Hooks', subtitle: '查看插件与配置注册的 Hooks' },
+  'plugin-mcp': { title: 'MCP 服务器', subtitle: '查看 MCP 服务器状态与工具清单' }
+}
+
+function pluginTabFromSection(section: SettingsSection): PluginTab {
+  if (section === 'plugin-installed') return 'installed'
+  if (section === 'plugin-discover') return 'discover'
+  if (section === 'plugin-marketplaces') return 'marketplaces'
+  if (section === 'plugin-skills') return 'skills'
+  if (section === 'plugin-hooks') return 'hooks'
+  return 'mcp'
 }
 
 interface SettingsModalProps {
@@ -88,6 +131,7 @@ interface SettingsModalProps {
   onReconnect: () => void
   onProfileChange: (profileId: string) => void
   onSaveModelConfig: (patch: ModelConfigPatch) => Promise<void>
+  initialSection?: SettingsSection
 }
 
 function statusLabel(status: CodexStatus): { label: string; detail: string; tone: string } {
@@ -146,9 +190,14 @@ export function SettingsModal({
   onSaveBinary,
   onReconnect,
   onProfileChange,
-  onSaveModelConfig
+  onSaveModelConfig,
+  initialSection = 'model'
 }: SettingsModalProps): JSX.Element {
-  const [section, setSection] = useState<SettingsSection>('model')
+  const [section, setSection] = useState<SettingsSection>(initialSection)
+
+  useEffect(() => {
+    setSection(initialSection)
+  }, [initialSection])
   const [query, setQuery] = useState('')
   const [binaryPath, setBinaryPath] = useState(settings.codexBinary)
   const [providerId, setProviderId] = useState('')
@@ -470,6 +519,15 @@ export function SettingsModal({
   )
 
   const renderContent = (): JSX.Element => {
+    if (section.startsWith('plugin-')) {
+      return (
+        <PluginsView
+          embedded
+          tab={pluginTabFromSection(section)}
+          cwd={settings.lastCwd}
+        />
+      )
+    }
     const meta = SECTION_META[section]
     return (
       <div className="settings-page">
@@ -490,7 +548,7 @@ export function SettingsModal({
       <aside className="settings-sidebar">
         <button type="button" className="settings-back" onClick={onClose}>
           <ArrowLeft size={16} />
-          <span>返回应用</span>
+          <span>返回</span>
         </button>
 
         <div className="settings-search">

@@ -51,6 +51,43 @@ function optionalAbsolutePath(value: unknown, label: string): string | undefined
   return resolve(path)
 }
 
+function optionalStringArray(
+  value: unknown,
+  label: string,
+  maxItems = 50,
+  maxLength = 512
+): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.length > maxItems) {
+    throw new Error(`${label} 格式无效`)
+  }
+  return value.map((entry) => {
+    if (typeof entry !== 'string') {
+      throw new Error(`${label} 格式无效`)
+    }
+    const trimmed = entry.trim()
+    if (!trimmed || trimmed.length > maxLength) {
+      throw new Error(`${label} 长度无效`)
+    }
+    return trimmed
+  })
+}
+
+function optionalAbsolutePathArray(
+  value: unknown,
+  label: string,
+  maxItems = 50
+): string[] | undefined {
+  const values = optionalStringArray(value, label, maxItems, 4096)
+  if (!values) return undefined
+  return values.map((entry) => {
+    if (!isAbsolute(entry)) {
+      throw new Error(`${label} 必须是绝对路径`)
+    }
+    return resolve(entry)
+  })
+}
+
 function optionalApprovalPolicy(value: unknown): ApprovalPolicy | undefined {
   if (value === undefined || value === null) {
     return undefined
@@ -270,6 +307,120 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     case 'turn/interrupt': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       clean.turnId = requiredString(params.turnId, 'turnId', 256)
+      return clean
+    }
+    case 'plugin/list': {
+      const cwds = optionalAbsolutePathArray(params.cwds, '工作目录')
+      const marketplaceKinds = optionalStringArray(params.marketplaceKinds, '市场类型', 20, 64)
+      const forceRefetch = optionalBoolean(params.forceRefetch, 'forceRefetch')
+      if (cwds) clean.cwds = cwds
+      if (marketplaceKinds) clean.marketplaceKinds = marketplaceKinds
+      if (forceRefetch !== undefined) clean.forceRefetch = forceRefetch
+      return clean
+    }
+    case 'plugin/read': {
+      clean.pluginName = requiredString(params.pluginName, '插件名', 256)
+      const marketplacePath = optionalAbsolutePath(params.marketplacePath, '市场路径')
+      const remoteMarketplaceName = optionalString(params.remoteMarketplaceName, '市场名', 256)
+      if (marketplacePath) clean.marketplacePath = marketplacePath
+      if (remoteMarketplaceName) clean.remoteMarketplaceName = remoteMarketplaceName
+      return clean
+    }
+    case 'plugin/search': {
+      clean.searchTerm = requiredString(params.searchTerm, '搜索词', 200)
+      const scope = params.scope
+      if (scope === 'global' || scope === 'workspace' || scope === 'personal') {
+        clean.scope = scope
+      }
+      const cwds = optionalAbsolutePathArray(params.cwds, '工作目录')
+      const cursor = optionalString(params.cursor, 'cursor', 1024)
+      const limit = optionalPositiveInteger(params.limit, '数量', 100)
+      if (cwds) clean.cwds = cwds
+      if (cursor) clean.cursor = cursor
+      if (limit !== undefined) clean.limit = limit
+      return clean
+    }
+    case 'plugin/install': {
+      clean.pluginName = requiredString(params.pluginName, '插件名', 256)
+      const marketplacePath = optionalAbsolutePath(params.marketplacePath, '市场路径')
+      const remoteMarketplaceName = optionalString(params.remoteMarketplaceName, '市场名', 256)
+      const installAttemptId = optionalString(params.installAttemptId, '安装ID', 128)
+      if (marketplacePath) clean.marketplacePath = marketplacePath
+      if (remoteMarketplaceName) clean.remoteMarketplaceName = remoteMarketplaceName
+      if (installAttemptId) clean.installAttemptId = installAttemptId
+      return clean
+    }
+    case 'plugin/uninstall': {
+      clean.pluginId = requiredString(params.pluginId, '插件ID', 512)
+      return clean
+    }
+    case 'plugin/reconcile': {
+      const reason = optionalString(params.reason, '原因', 500)
+      if (reason) clean.reason = reason
+      return clean
+    }
+    case 'marketplace/add': {
+      clean.source = requiredString(params.source, '市场来源', 2048)
+      const refName = optionalString(params.refName, '引用名', 256)
+      const sparsePaths = optionalStringArray(params.sparsePaths, '稀疏路径', 50, 1024)
+      if (refName) clean.refName = refName
+      if (sparsePaths) clean.sparsePaths = sparsePaths
+      return clean
+    }
+    case 'marketplace/remove': {
+      clean.marketplaceName = requiredString(params.marketplaceName, '市场名', 256)
+      return clean
+    }
+    case 'marketplace/upgrade': {
+      const marketplaceName = optionalString(params.marketplaceName, '市场名', 256)
+      if (marketplaceName) clean.marketplaceName = marketplaceName
+      return clean
+    }
+    case 'skills/list': {
+      const cwds = optionalAbsolutePathArray(params.cwds, '工作目录')
+      const forceReload = optionalBoolean(params.forceReload, 'forceReload')
+      if (cwds) clean.cwds = cwds
+      if (forceReload !== undefined) clean.forceReload = forceReload
+      return clean
+    }
+    case 'skills/config/write': {
+      const enabled = optionalBoolean(params.enabled, 'enabled')
+      if (enabled === undefined) throw new Error('缺少 enabled')
+      clean.enabled = enabled
+      const skillPath = optionalAbsolutePath(params.path, '技能路径')
+      const name = optionalString(params.name, '技能名', 256)
+      if (skillPath) clean.path = skillPath
+      if (name) clean.name = name
+      return clean
+    }
+    case 'skills/extraRoots/set': {
+      const extraRoots = optionalAbsolutePathArray(params.extraRoots, '额外技能目录', 50)
+      if (!extraRoots) throw new Error('缺少 extraRoots')
+      clean.extraRoots = extraRoots
+      return clean
+    }
+    case 'hooks/list': {
+      const cwds = optionalAbsolutePathArray(params.cwds, '工作目录')
+      const threadId = optionalString(params.threadId, 'threadId', 256)
+      if (cwds) clean.cwds = cwds
+      if (threadId) clean.threadId = threadId
+      return clean
+    }
+    case 'mcpServerStatus/list': {
+      const cursor = optionalString(params.cursor, 'cursor', 1024)
+      const limit = optionalPositiveInteger(params.limit, '数量', 200)
+      const detail = params.detail
+      if (detail === 'full' || detail === 'toolsAndAuthOnly') clean.detail = detail
+      const threadId = optionalString(params.threadId, 'threadId', 256)
+      const serverName = optionalString(params.serverName, '服务器名', 256)
+      const connectorId = optionalString(params.connectorId, '连接器ID', 256)
+      const environmentId = optionalString(params.environmentId, '环境ID', 256)
+      if (cursor) clean.cursor = cursor
+      if (limit !== undefined) clean.limit = limit
+      if (threadId) clean.threadId = threadId
+      if (serverName) clean.serverName = serverName
+      if (connectorId) clean.connectorId = connectorId
+      if (environmentId) clean.environmentId = environmentId
       return clean
     }
     default: {

@@ -113,3 +113,46 @@ describe('validateRpcCall — required fields', () => {
     ).toThrow()
   })
 })
+
+describe('validateRpcCall — plugins', () => {
+  it('accepts local plugin list params', () => {
+    const result = validateRpcCall('plugin/list', {
+      cwds: ['/tmp/project'],
+      marketplaceKinds: ['local'],
+      forceRefetch: false
+    })
+    expect(result).toEqual({
+      cwds: ['/tmp/project'],
+      marketplaceKinds: ['local'],
+      forceRefetch: false
+    })
+  })
+
+  it('requires searchTerm for plugin search', () => {
+    expect(() => validateRpcCall('plugin/search', {})).toThrow()
+  })
+
+  it('requires pluginId for uninstall', () => {
+    expect(() => validateRpcCall('plugin/uninstall', {})).toThrow()
+  })
+
+  it('requires source for marketplace add', () => {
+    expect(() => validateRpcCall('marketplace/add', {})).toThrow()
+  })
+
+  it('requires enabled for skills config write', () => {
+    expect(() => validateRpcCall('skills/config/write', { path: '/tmp/skill' })).toThrow()
+    expect(
+      validateRpcCall('skills/config/write', { path: '/tmp/skill', enabled: false })
+    ).toEqual({ path: '/tmp/skill', enabled: false })
+  })
+
+  it('validates MCP status params', () => {
+    const result = validateRpcCall('mcpServerStatus/list', {
+      detail: 'toolsAndAuthOnly',
+      limit: 50,
+      serverName: 'demo'
+    })
+    expect(result).toEqual({ detail: 'toolsAndAuthOnly', limit: 50, serverName: 'demo' })
+  })
+})

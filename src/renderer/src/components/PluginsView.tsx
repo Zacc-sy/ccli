@@ -1,0 +1,889 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  ArrowLeft,
+  Blocks,
+  CheckCircle2,
+  Loader2,
+  Plug,
+  Plus,
+  Puzzle,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Store,
+  Trash2,
+  Upload,
+  Webhook,
+  X
+} from 'lucide-react'
+import type { JSX } from 'react'
+import type {
+  HooksListEntry,
+  HooksListResponse,
+  MarketplaceAddResponse,
+  McpServerStatus,
+  McpServerStatusListResponse,
+  PluginDetail,
+  PluginListResponse,
+  PluginReadResponse,
+  PluginSearchResponse,
+  PluginSearchResult,
+  PluginSummary,
+  SkillsListEntry,
+  SkillsListResponse
+} from '@shared/protocol'
+import { errorMessage } from '../lib/format'
+
+export type PluginTab = 'installed' | 'discover' | 'marketplaces' | 'skills' | 'hooks' | 'mcp'
+
+interface PluginsViewProps {
+  cwd: string
+  onClose?: () => void
+  embedded?: boolean
+  tab?: PluginTab
+}
+
+interface InstalledPlugin {
+  plugin: PluginSummary
+  marketplaceName: string
+  marketplacePath: string | null
+}
+
+const NAV_ITEMS: Array<{ id: PluginTab; label: string; icon: typeof Blocks }> = [
+  { id: 'installed', label: '已安装', icon: Blocks },
+  { id: 'discover', label: '发现', icon: Search },
+  { id: 'marketplaces', label: '市场', icon: Store },
+  { id: 'skills', label: '技能', icon: Sparkles },
+  { id: 'hooks', label: 'Hooks', icon: Webhook },
+  { id: 'mcp', label: 'MCP 服务器', icon: Plug }
+]
+
+const TAB_META: Record<PluginTab, { title: string; subtitle: string }> = {
+  installed: { title: '已安装插件', subtitle: '管理当前已安装的 Codex 插件' },
+  discover: { title: '发现插件', subtitle: '搜索并安装新的插件' },
+  marketplaces: { title: '插件市场', subtitle: '管理插件来源与市场' },
+  skills: { title: '技能', subtitle: '查看与启用/禁用可用技能' },
+  hooks: { title: 'Hooks', subtitle: '查看插件与配置注册的 Hooks' },
+  mcp: { title: 'MCP 服务器', subtitle: '查看 MCP 服务器状态与工具清单' }
+}
+
+function sourceLabel(source: Record<string, unknown>): string {
+  const type = typeof source.type === 'string' ? source.type : 'unknown'
+  if (type === 'local') return `本地 · ${typeof source.path === 'string' ? source.path : ''}`
+  if (type === 'git') return `Git · ${typeof source.url === 'string' ? source.url : ''}`
+  if (type === 'npm') return `npm · ${typeof source.package === 'string' ? source.package : ''}`
+  if (type === 'remote') return '远程市场'
+  return type
+}
+
+function pluginVersion(plugin: PluginSummary): string {
+  return plugin.localVersion || plugin.version || ''
+}
+
+function countTools(server: McpServerStatus): number {
+  return server.tools && typeof server.tools === 'object' ? Object.keys(server.tools).length : 0
+}
+
+export function PluginsView({
+  cwd,
+  onClose,
+  embedded = false,
+  tab: controlledTab
+}: PluginsViewProps): JSX.Element {
+  const [internalTab, setInternalTab] = useState<PluginTab>('installed')
+  const tab = embedded && controlledTab ? controlledTab : internalTab
+  const [loading, setLoading] = useState(true)
+  const [pluginsLoading, setPluginsLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [pluginList, setPluginList] = useState<PluginListResponse | null>(null)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [searchResults, setSearchResults] = useState<PluginSearchResult[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [skills, setSkills] = useState<SkillsListEntry[]>([])
+  const [hooks, setHooks] = useState<HooksListEntry[]>([])
+  const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([])
+  const [detail, setDetail] = useState<PluginDetail | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [marketplaceSource, setMarketplaceSource] = useState('')
+  const [marketplaceRef, setMarketplaceRef] = useState('')
+
+  const loadAll = useCallback(async (): Promise<void> => {
+    setLoading(true)
+    setPluginsLoading(true)
+    setError('')
+    const cwds = cwd ? [cwd] : undefined
+    const fastResults = await Promise.allSettled([
+      window.ccli.rpc<SkillsListResponse>('skills/list', { cwds }),
+      window.ccli.rpc<HooksListResponse>('hooks/list', { cwds }),
+      window.ccli.rpc<McpServerStatusListResponse>('mcpServerStatus/list', {
+        detail: 'toolsAndAuthOnly',
+        limit: 100
+      })
+    ])
+    const [skillsResult, hooksResult, mcpResult] = fastResults
+    if (skillsResult.status === 'fulfilled') {
+      setSkills(Array.isArray(skillsResult.value?.data) ? skillsResult.value.data : [])
+    }
+    if (hooksResult.status === 'fulfilled') {
+      setHooks(Array.isArray(hooksResult.value?.data) ? hooksResult.value.data : [])
+    }
+    if (mcpResult.status === 'fulfilled') {
+      setMcpServers(Array.isArray(mcpResult.value?.data) ? mcpResult.value.data : [])
+    }
+    const fastFailed = fastResults.find((entry) => entry.status === 'rejected')
+    if (fastFailed && fastFailed.status === 'rejected') {
+      setError(errorMessage(fastFailed.reason, '部分插件数据加载失败'))
+    }
+    setLoading(false)
+
+    try {
+      const list = await window.ccli.rpc<PluginListResponse>('plugin/list', {
+        cwds,
+        marketplaceKinds: ['local']
+      })
+      setPluginList(list)
+    } catch (err) {
+      setError(errorMessage(err, '插件列表加载失败'))
+    } finally {
+      setPluginsLoading(false)
+    }
+  }, [cwd])
+
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
+
+  const installedPlugins = useMemo<InstalledPlugin[]>(() => {
+    if (!pluginList) return []
+    const result: InstalledPlugin[] = []
+    for (const marketplace of pluginList.marketplaces) {
+      for (const plugin of marketplace.plugins) {
+        if (plugin.installed) {
+          result.push({
+            plugin,
+            marketplaceName: marketplace.name,
+            marketplacePath: marketplace.path
+          })
+        }
+      }
+    }
+    return result
+  }, [pluginList])
+
+  const allPlugins = useMemo<InstalledPlugin[]>(() => {
+    if (!pluginList) return []
+    const result: InstalledPlugin[] = []
+    for (const marketplace of pluginList.marketplaces) {
+      for (const plugin of marketplace.plugins) {
+        result.push({
+          plugin,
+          marketplaceName: marketplace.name,
+          marketplacePath: marketplace.path
+        })
+      }
+    }
+    return result
+  }, [pluginList])
+
+  const refreshWithNotice = async (message: string): Promise<void> => {
+    setNotice(message)
+    await loadAll()
+  }
+
+  const installPlugin = async (entry: { plugin: PluginSummary; marketplaceName: string; marketplacePath: string | null }): Promise<void> => {
+    const id = entry.plugin.id || entry.plugin.name
+    setBusyId(id)
+    try {
+      await window.ccli.rpc('plugin/install', {
+        pluginName: entry.plugin.name,
+        marketplacePath: entry.marketplacePath,
+        remoteMarketplaceName: entry.marketplacePath ? null : entry.marketplaceName
+      })
+      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh install' }).catch(() => undefined)
+      await refreshWithNotice(`已安装插件「${entry.plugin.name}」`)
+    } catch (err) {
+      setError(errorMessage(err, '插件安装失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const uninstallPlugin = async (entry: { plugin: PluginSummary; marketplaceName: string; marketplacePath: string | null }): Promise<void> => {
+    const confirmed = window.confirm(`确定卸载插件「${entry.plugin.name}」？`)
+    if (!confirmed) return
+    const id = entry.plugin.id || entry.plugin.name
+    setBusyId(id)
+    try {
+      await window.ccli.rpc('plugin/uninstall', { pluginId: entry.plugin.id })
+      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh uninstall' }).catch(() => undefined)
+      await refreshWithNotice(`已卸载插件「${entry.plugin.name}」`)
+    } catch (err) {
+      setError(errorMessage(err, '插件卸载失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const openDetail = async (entry: { plugin: PluginSummary; marketplaceName: string; marketplacePath: string | null }): Promise<void> => {
+    setDetailLoading(true)
+    setDetail(null)
+    try {
+      const response = await window.ccli.rpc<PluginReadResponse>('plugin/read', {
+        pluginName: entry.plugin.name,
+        marketplacePath: entry.marketplacePath,
+        remoteMarketplaceName: entry.marketplacePath ? null : entry.marketplaceName
+      })
+      setDetail(response?.plugin ?? null)
+    } catch (err) {
+      setError(errorMessage(err, '插件详情加载失败'))
+    } finally {
+      setDetailLoading(false)
+    }
+  }
+
+  const runSearch = async (): Promise<void> => {
+    const term = searchTerm.trim()
+    if (!term) {
+      setSearchResults(null)
+      return
+    }
+    setSearching(true)
+    setError('')
+    try {
+      const response = await window.ccli.rpc<PluginSearchResponse>('plugin/search', {
+        searchTerm: term,
+        cwds: cwd ? [cwd] : undefined,
+        limit: 50
+      })
+      setSearchResults(Array.isArray(response?.data) ? response.data : [])
+    } catch (err) {
+      setError(errorMessage(err, '插件搜索失败'))
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const addMarketplace = async (): Promise<void> => {
+    const source = marketplaceSource.trim()
+    if (!source) return
+    setBusyId('marketplace:add')
+    try {
+      const response = await window.ccli.rpc<MarketplaceAddResponse>(
+        'marketplace/add',
+        { source, refName: marketplaceRef.trim() || undefined }
+      )
+      setMarketplaceSource('')
+      setMarketplaceRef('')
+      await refreshWithNotice(
+        response?.alreadyAdded ? '市场已存在' : `已添加市场「${response?.marketplaceName ?? source}」`
+      )
+    } catch (err) {
+      setError(errorMessage(err, '市场添加失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const removeMarketplace = async (name: string): Promise<void> => {
+    const confirmed = window.confirm(`确定移除市场「${name}」？已安装的插件不会被自动删除。`)
+    if (!confirmed) return
+    setBusyId(`marketplace:remove:${name}`)
+    try {
+      await window.ccli.rpc('marketplace/remove', { marketplaceName: name })
+      await refreshWithNotice(`已移除市场「${name}」`)
+    } catch (err) {
+      setError(errorMessage(err, '市场移除失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const upgradeMarketplaces = async (name?: string): Promise<void> => {
+    setBusyId(name ? `marketplace:upgrade:${name}` : 'marketplace:upgrade:all')
+    try {
+      await window.ccli.rpc('marketplace/upgrade', name ? { marketplaceName: name } : {})
+      await refreshWithNotice('市场已升级')
+    } catch (err) {
+      setError(errorMessage(err, '市场升级失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const toggleSkill = async (skill: { name: string; path: string; enabled: boolean }): Promise<void> => {
+    setBusyId(`skill:${skill.path || skill.name}`)
+    try {
+      await window.ccli.rpc('skills/config/write', {
+        path: skill.path || undefined,
+        name: skill.path ? undefined : skill.name,
+        enabled: !skill.enabled
+      })
+      const cwds = cwd ? [cwd] : undefined
+      const response = await window.ccli.rpc<SkillsListResponse>('skills/list', { cwds })
+      setSkills(Array.isArray(response?.data) ? response.data : [])
+      setNotice(`已${skill.enabled ? '禁用' : '启用'}技能「${skill.name}」`)
+    } catch (err) {
+      setError(errorMessage(err, '技能配置失败'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const renderInstalled = (): JSX.Element => {
+    if (pluginsLoading && !pluginList) {
+      return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
+    }
+    if (installedPlugins.length === 0) {
+      return <div className="plugin-empty">还没有已安装的插件。去「发现」或「市场」安装一个。</div>
+    }
+    return (
+      <div className="plugin-list">
+        {installedPlugins.map((entry) => {
+          const id = entry.plugin.id || entry.plugin.name
+          return (
+            <div className="plugin-card" key={id}>
+              <div className="plugin-card-main">
+                <div className="plugin-card-title-row">
+                  <span className="plugin-name">{entry.plugin.name}</span>
+                  <span className={`plugin-badge ${entry.plugin.enabled ? 'is-enabled' : ''}`}>
+                    {entry.plugin.enabled ? '已启用' : '已禁用'}
+                  </span>
+                  {pluginVersion(entry.plugin) ? (
+                    <span className="plugin-version">{pluginVersion(entry.plugin)}</span>
+                  ) : null}
+                </div>
+                <div className="plugin-meta">
+                  {entry.marketplaceName} · {sourceLabel(entry.plugin.source)}
+                </div>
+              </div>
+              <div className="plugin-actions">
+                <button type="button" className="button subtle small" onClick={() => void openDetail(entry)}>
+                  详情
+                </button>
+                <button
+                  type="button"
+                  className="button danger small"
+                  onClick={() => void uninstallPlugin(entry)}
+                  disabled={busyId === id}
+                >
+                  {busyId === id ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                  卸载
+                </button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  const renderDiscover = (): JSX.Element => {
+    if (pluginsLoading && !pluginList) {
+      return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
+    }
+    const results = searchResults ?? allPlugins
+    return (
+      <>
+        <div className="plugin-search">
+          <Search size={15} className="plugin-search-icon" aria-hidden="true" />
+          <input
+            className="settings-control"
+            aria-label="搜索插件"
+            value={searchTerm}
+            placeholder="搜索插件名称或描述"
+            spellCheck={false}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void runSearch()
+              }
+            }}
+          />
+          <button type="button" className="button subtle" onClick={() => void runSearch()} disabled={searching}>
+            {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+            搜索
+          </button>
+        </div>
+        {results.length === 0 ? (
+          <div className="plugin-empty">{searchResults ? '没有匹配的插件' : '暂无可安装的插件'}</div>
+        ) : (
+          <div className="plugin-list">
+            {results.map((entry) => {
+              const id = entry.plugin.id || entry.plugin.name
+              return (
+                <div className="plugin-card" key={`${entry.marketplaceName}:${id}`}>
+                  <div className="plugin-card-main">
+                    <div className="plugin-card-title-row">
+                      <span className="plugin-name">{entry.plugin.name}</span>
+                      {entry.plugin.installed ? <span className="plugin-badge is-enabled">已安装</span> : null}
+                      {pluginVersion(entry.plugin) ? (
+                        <span className="plugin-version">{pluginVersion(entry.plugin)}</span>
+                      ) : null}
+                    </div>
+                    <div className="plugin-meta">
+                      {entry.marketplaceName} · {sourceLabel(entry.plugin.source)}
+                    </div>
+                  </div>
+                  <div className="plugin-actions">
+                    <button type="button" className="button subtle small" onClick={() => void openDetail(entry)}>
+                      详情
+                    </button>
+                    {!entry.plugin.installed ? (
+                      <button
+                        type="button"
+                        className="button primary small"
+                        onClick={() => void installPlugin(entry)}
+                        disabled={busyId === id}
+                      >
+                        {busyId === id ? <Loader2 size={13} className="spin" /> : <Upload size={13} />}
+                        安装
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  const renderMarketplaces = (): JSX.Element => {
+    if (pluginsLoading && !pluginList) {
+      return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
+    }
+    const marketplaces = pluginList?.marketplaces ?? []
+    const loadErrors = pluginList?.marketplaceLoadErrors ?? []
+    return (
+      <>
+        <div className="plugin-add-marketplace">
+          <input
+            className="settings-control"
+            aria-label="市场来源"
+            value={marketplaceSource}
+            placeholder="市场来源（Git / npm / 本地路径）"
+            spellCheck={false}
+            onChange={(event) => setMarketplaceSource(event.target.value)}
+          />
+          <input
+            className="settings-control"
+            aria-label="市场引用"
+            value={marketplaceRef}
+            placeholder="分支或标签（可选）"
+            spellCheck={false}
+            onChange={(event) => setMarketplaceRef(event.target.value)}
+          />
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => void addMarketplace()}
+            disabled={!marketplaceSource.trim() || busyId === 'marketplace:add'}
+          >
+            {busyId === 'marketplace:add' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+            添加市场
+          </button>
+        </div>
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="button subtle"
+            onClick={() => void upgradeMarketplaces()}
+            disabled={busyId === 'marketplace:upgrade:all'}
+          >
+            {busyId === 'marketplace:upgrade:all' ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+            升级全部市场
+          </button>
+        </div>
+        {loadErrors.length > 0 ? (
+          <div className="plugin-warning">
+            {loadErrors.map((entry, index) => (
+              <div key={`${entry.marketplaceName ?? 'market'}-${index}`}>
+                {entry.marketplaceName ? `${entry.marketplaceName}：` : ''}{entry.message ?? '市场加载失败'}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {marketplaces.length === 0 ? (
+          <div className="plugin-empty">还没有配置插件市场。</div>
+        ) : (
+          <div className="plugin-list">
+            {marketplaces.map((marketplace) => (
+              <div className="plugin-card" key={marketplace.name}>
+                <div className="plugin-card-main">
+                  <div className="plugin-card-title-row">
+                    <span className="plugin-name">{marketplace.interface?.displayName || marketplace.name}</span>
+                    <span className="plugin-version">{marketplace.plugins.length} 个插件</span>
+                  </div>
+                  <div className="plugin-meta">{marketplace.path || '远程市场'}</div>
+                </div>
+                <div className="plugin-actions">
+                  <button
+                    type="button"
+                    className="button subtle small"
+                    onClick={() => void upgradeMarketplaces(marketplace.name)}
+                    disabled={busyId === `marketplace:upgrade:${marketplace.name}`}
+                  >
+                    升级
+                  </button>
+                  <button
+                    type="button"
+                    className="button danger small"
+                    onClick={() => void removeMarketplace(marketplace.name)}
+                    disabled={busyId === `marketplace:remove:${marketplace.name}`}
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  const renderSkills = (): JSX.Element => {
+    if (skills.length === 0) {
+      return <div className="plugin-empty">没有发现技能。</div>
+    }
+    return (
+      <div className="plugin-group-list">
+        {skills.map((entry) => (
+          <div className="plugin-group" key={entry.cwd}>
+            <div className="plugin-group-title">{entry.cwd}</div>
+            {entry.errors.length > 0 ? (
+              <div className="plugin-warning">
+                {entry.errors.map((item, index) => (
+                  <div key={`${item.path ?? 'error'}-${index}`}>{item.path ? `${item.path}：` : ''}{item.message ?? '加载失败'}</div>
+                ))}
+              </div>
+            ) : null}
+            {entry.skills.length === 0 ? <div className="plugin-empty">该目录没有技能。</div> : null}
+            {entry.skills.map((skill) => {
+              const id = skill.path || `${entry.cwd}:${skill.name}`
+              return (
+                <div className="plugin-card" key={id}>
+                  <div className="plugin-card-main">
+                    <div className="plugin-card-title-row">
+                      <span className="plugin-name">{skill.name}</span>
+                      <span className={`plugin-badge ${skill.enabled ? 'is-enabled' : ''}`}>
+                        {skill.enabled ? '已启用' : '已禁用'}
+                      </span>
+                      <span className="plugin-version">{skill.scope}</span>
+                    </div>
+                    <div className="plugin-meta">{skill.description}</div>
+                    {skill.pluginId ? <div className="plugin-meta">插件：{skill.pluginId}</div> : null}
+                  </div>
+                  <div className="plugin-actions">
+                    <button
+                      type="button"
+                      className="button subtle small"
+                      onClick={() => void toggleSkill(skill)}
+                      disabled={busyId === `skill:${id}`}
+                    >
+                      {busyId === `skill:${id}` ? <Loader2 size={13} className="spin" /> : null}
+                      {skill.enabled ? '禁用' : '启用'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  const renderHooks = (): JSX.Element => {
+    if (hooks.length === 0) {
+      return <div className="plugin-empty">没有发现 Hooks。</div>
+    }
+    return (
+      <div className="plugin-group-list">
+        {hooks.map((entry) => (
+          <div className="plugin-group" key={entry.cwd}>
+            <div className="plugin-group-title">{entry.cwd}</div>
+            {entry.warnings.length > 0 ? (
+              <div className="plugin-warning">
+                {entry.warnings.map((warning, index) => <div key={index}>{warning}</div>)}
+              </div>
+            ) : null}
+            {entry.errors.length > 0 ? (
+              <div className="plugin-warning">
+                {entry.errors.map((item, index) => (
+                  <div key={`${item.path ?? 'error'}-${index}`}>{item.path ? `${item.path}：` : ''}{item.message ?? '加载失败'}</div>
+                ))}
+              </div>
+            ) : null}
+            {entry.hooks.length === 0 ? <div className="plugin-empty">该目录没有 Hooks。</div> : null}
+            {entry.hooks.map((hook) => (
+              <div className="plugin-card" key={hook.key}>
+                <div className="plugin-card-main">
+                  <div className="plugin-card-title-row">
+                    <span className="plugin-name">{hook.eventName}</span>
+                    <span className={`plugin-badge ${hook.enabled ? 'is-enabled' : ''}`}>
+                      {hook.enabled ? '已启用' : '已禁用'}
+                    </span>
+                    <span className="plugin-version">{hook.handlerType}</span>
+                  </div>
+                  <div className="plugin-meta">
+                    {hook.matcher ? `匹配：${hook.matcher} · ` : ''}
+                    {hook.handlerType === 'command' ? hook.command : ''}
+                    {hook.handlerType === 'mcpTool' ? `${hook.server} / ${hook.tool}` : ''}
+                  </div>
+                  {hook.pluginId ? <div className="plugin-meta">插件：{hook.pluginId}</div> : null}
+                  {hook.statusMessage ? <div className="plugin-meta">{hook.statusMessage}</div> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  const renderMcp = (): JSX.Element => {
+    if (mcpServers.length === 0) {
+      return <div className="plugin-empty">没有 MCP 服务器。</div>
+    }
+    return (
+      <div className="plugin-list">
+        {mcpServers.map((server) => {
+          const tools = countTools(server)
+          const resources = Array.isArray(server.resources) ? server.resources.length : 0
+          return (
+            <div className="plugin-card" key={server.name}>
+              <div className="plugin-card-main">
+                <div className="plugin-card-title-row">
+                  <span className="plugin-name">{server.name}</span>
+                  <span className={`plugin-badge ${server.runtimeStatus === 'connected' ? 'is-enabled' : ''}`}>
+                    {server.runtimeStatus || '未知状态'}
+                  </span>
+                  <span className="plugin-version">{tools} 个工具</span>
+                  {resources > 0 ? <span className="plugin-version">{resources} 个资源</span> : null}
+                </div>
+                <div className="plugin-meta">
+                  {server.pluginId ? `插件：${server.pluginId} · ` : ''}
+                  {server.httpOrigin || server.httpUrl || '本地 stdio'}
+                  {server.authStatus ? ` · 认证：${server.authStatus}` : ''}
+                </div>
+                {tools > 0 ? (
+                  <div className="plugin-tool-chips">
+                    {Object.keys(server.tools).slice(0, 12).map((toolName) => (
+                      <span className="plugin-tool-chip" key={toolName}>{toolName}</span>
+                    ))}
+                    {tools > 12 ? <span className="plugin-tool-chip">+{tools - 12}</span> : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  const meta = TAB_META[tab]
+
+  const detailModal = detailLoading || detail ? (
+    <div className="modal-overlay" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) setDetail(null)
+    }}>
+      <div className="modal-card plugin-detail" role="dialog" aria-modal="true" aria-labelledby="plugin-detail-title">
+        <header className="modal-header">
+          <div>
+            <h2 id="plugin-detail-title" className="modal-title">
+              {detail?.summary.name ?? '插件详情'}
+            </h2>
+            <p className="modal-subtitle">
+              {detail ? `${detail.marketplaceName}${pluginVersion(detail.summary) ? ` · ${pluginVersion(detail.summary)}` : ''}` : '正在加载…'}
+            </p>
+          </div>
+          <button type="button" className="icon-button" onClick={() => setDetail(null)} aria-label="关闭">
+            <X size={17} />
+          </button>
+        </header>
+        <div className="modal-body">
+          {detailLoading ? (
+            <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件详情…</span></div>
+          ) : detail ? (
+            <>
+              {detail.description ? <p className="plugin-detail-description">{detail.description}</p> : null}
+              <div className="plugin-detail-section">
+                <div className="plugin-detail-label">技能（{detail.skills.length}）</div>
+                {detail.skills.length === 0 ? <div className="plugin-empty">无技能</div> : (
+                  <div className="plugin-detail-list">
+                    {detail.skills.map((skill) => (
+                      <div className="plugin-detail-row" key={skill.name}>
+                        <span className="plugin-name">{skill.name}</span>
+                        <span className="plugin-meta">{skill.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="plugin-detail-section">
+                <div className="plugin-detail-label">Hooks（{detail.hooks.length}）</div>
+                {detail.hooks.length === 0 ? <div className="plugin-empty">无 Hooks</div> : (
+                  <div className="plugin-detail-list">
+                    {detail.hooks.map((hook) => (
+                      <div className="plugin-detail-row" key={hook.key}>
+                        <span className="plugin-name">{hook.eventName}</span>
+                        <span className="plugin-meta">{hook.key}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="plugin-detail-section">
+                <div className="plugin-detail-label">Apps（{detail.apps.length}）</div>
+                {detail.apps.length === 0 ? <div className="plugin-empty">无 Apps</div> : (
+                  <div className="plugin-detail-list">
+                    {detail.apps.map((app) => (
+                      <div className="plugin-detail-row" key={app.id}>
+                        <span className="plugin-name">{app.name}</span>
+                        <span className="plugin-meta">{app.description ?? ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="plugin-detail-section">
+                <div className="plugin-detail-label">MCP 服务器（{detail.mcpServers.length}）</div>
+                {detail.mcpServers.length === 0 ? <div className="plugin-empty">无 MCP 服务器</div> : (
+                  <div className="plugin-tool-chips">
+                    {detail.mcpServers.map((name) => <span className="plugin-tool-chip" key={name}>{name}</span>)}
+                  </div>
+                )}
+              </div>
+              <div className="plugin-detail-section">
+                <div className="plugin-detail-label">定时任务（{detail.scheduledTasks?.length ?? 0}）</div>
+                {(detail.scheduledTasks?.length ?? 0) === 0 ? <div className="plugin-empty">无定时任务</div> : null}
+              </div>
+            </>
+          ) : null}
+        </div>
+        <footer className="modal-footer">
+          <button type="button" className="button subtle" onClick={() => setDetail(null)}>关闭</button>
+          {detail ? (
+            <button type="button" className="button danger" onClick={() => {
+              const target = installedPlugins.find((entry) => entry.plugin.id === detail.summary.id)
+              if (target) {
+                setDetail(null)
+                void uninstallPlugin(target)
+              }
+            }}>
+              <Trash2 size={14} />
+              卸载插件
+            </button>
+          ) : null}
+        </footer>
+      </div>
+    </div>
+  ) : null
+
+  const panel = (
+    <div className="settings-page plugins-page">
+      <div className="plugins-toolbar">
+        <div>
+          <h1 className="settings-page-title">{meta.title}</h1>
+          <p className="settings-page-subtitle">{meta.subtitle}</p>
+        </div>
+        <button type="button" className="button subtle small" onClick={() => void loadAll()} disabled={loading}>
+          {loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+          刷新
+        </button>
+      </div>
+
+      {notice ? (
+        <div className="plugin-notice" role="status">
+          <CheckCircle2 size={14} />
+          <span>{notice}</span>
+          <button type="button" className="plugin-notice-close" onClick={() => setNotice('')} aria-label="关闭提示">
+            <X size={12} />
+          </button>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="plugin-error" role="alert">
+          {error}
+          <button type="button" className="plugin-notice-close" onClick={() => setError('')} aria-label="关闭错误">
+            <X size={12} />
+          </button>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="plugin-loading">
+          <Loader2 size={18} className="spin" />
+          <span>正在加载插件数据…</span>
+        </div>
+      ) : (
+        <>
+          {tab === 'installed' ? renderInstalled() : null}
+          {tab === 'discover' ? renderDiscover() : null}
+          {tab === 'marketplaces' ? renderMarketplaces() : null}
+          {tab === 'skills' ? renderSkills() : null}
+          {tab === 'hooks' ? renderHooks() : null}
+          {tab === 'mcp' ? renderMcp() : null}
+        </>
+      )}
+    </div>
+  )
+
+  if (embedded) {
+    return (
+      <>
+        {panel}
+        {detailModal}
+      </>
+    )
+  }
+
+  return (
+    <div className="settings-view plugins-view" role="dialog" aria-modal="true" aria-label="插件">
+      <aside className="settings-sidebar">
+        <button type="button" className="settings-back" onClick={() => onClose?.()}>
+          <ArrowLeft size={16} />
+          <span>返回</span>
+        </button>
+        <div className="plugins-sidebar-title">
+          <Puzzle size={16} />
+          <span>插件</span>
+        </div>
+        <nav className="settings-nav" aria-label="插件分类">
+          <div className="settings-nav-group">
+            <div className="settings-nav-label">插件</div>
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`settings-nav-item ${tab === item.id ? 'is-active' : ''}`}
+                  onClick={() => setInternalTab(item.id)}
+                >
+                  <Icon size={15} />
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </nav>
+        <div className="plugins-sidebar-footer">
+          <button type="button" className="button subtle small" onClick={() => void loadAll()} disabled={loading}>
+            {loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+            刷新
+          </button>
+        </div>
+      </aside>
+
+      <main className="settings-main">{panel}</main>
+      {detailModal}
+    </div>
+  )
+}

@@ -18,7 +18,7 @@ import type {
 import { sandboxModeToTurnPolicy } from '@shared/policy'
 import { ApprovalDialog } from './components/ApprovalDialog'
 import { ChatView } from './components/ChatView'
-import { SettingsModal } from './components/SettingsModal'
+import { SettingsModal, type SettingsSection } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
 import type { GlobalNotice, SessionConfig } from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
@@ -109,6 +109,7 @@ export function App(): JSX.Element {
   const [submitting, setSubmitting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('model')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [searchOpen, setSearchOpen] = useState(false)
   const [pendingRequests, setPendingRequests] = useState<ServerRequest[]>([])
@@ -785,6 +786,11 @@ export function App(): JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [handleNewThread])
 
+  const openSettings = useCallback((section: SettingsSection): void => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }, [])
+
   const navigationDisabled = switching || submitting || stopping
 
   const activeRequest = pendingRequests[0] ?? null
@@ -854,6 +860,7 @@ export function App(): JSX.Element {
         loadingThreadId={loadingThreadId}
         navigationDisabled={navigationDisabled}
         onNewThread={handleNewThread}
+        onOpenPlugins={() => openSettings('plugin-installed')}
         onSelectThread={(threadId) => void handleSelectThread(threadId)}
         searchOpen={searchOpen}
         onToggleSearch={() => setSearchOpen((open) => !open)}
@@ -864,7 +871,7 @@ export function App(): JSX.Element {
         projects={settings?.projects ?? []}
         onArchiveProject={(cwd) => void handleArchiveProject(cwd)}
         onDeleteProject={(cwd) => void handleDeleteProject(cwd)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings('model')}
       />
       <ChatView
         threadState={threadState}
@@ -882,7 +889,7 @@ export function App(): JSX.Element {
         onSend={() => void handleSend(composerValue)}
         onStop={() => void handleStop()}
         onReconnect={() => void handleReconnect()}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings('model')}
         onConfigChange={handleConfigChange}
         onProviderChange={handleProviderChange}
       />
@@ -907,6 +914,7 @@ export function App(): JSX.Element {
           onReconnect={() => void handleReconnect()}
           onProfileChange={handleProfileChange}
           onSaveModelConfig={handleSaveModelConfig}
+          initialSection={settingsSection}
         />
       ) : null}
       {activeRequest ? (

@@ -165,6 +165,171 @@ export interface CodexProfileInfo {
   }>
 }
 
+export type PluginAvailability = 'AVAILABLE' | 'DISABLED_BY_ADMIN'
+export type PluginInstallPolicy = 'NOT_AVAILABLE' | 'AVAILABLE' | 'INSTALLED_BY_DEFAULT'
+export type PluginAuthPolicy = 'ON_INSTALL' | 'ON_USE'
+
+export interface PluginSummary {
+  id: string
+  remotePluginId: string | null
+  version: string | null
+  localVersion: string | null
+  name: string
+  shareContext: unknown | null
+  source: Record<string, unknown>
+  installed: boolean
+  installedAt: number | null
+  enabled: boolean
+  installPolicy: PluginInstallPolicy
+  installPolicySource: string | null
+  mustShowInstallationInterstitial: boolean | null
+  authPolicy: PluginAuthPolicy
+  availability: PluginAvailability
+  disabledReason?: string | null
+  [key: string]: unknown
+}
+
+export interface PluginMarketplaceEntry {
+  name: string
+  path: string | null
+  interface: { displayName: string | null } | null
+  plugins: PluginSummary[]
+}
+
+export interface PluginMarketplaceLoadError {
+  marketplaceName?: string
+  message?: string
+  [key: string]: unknown
+}
+
+export interface PluginListResponse {
+  marketplaces: PluginMarketplaceEntry[]
+  marketplaceLoadErrors: PluginMarketplaceLoadError[]
+  featuredPluginIds: string[]
+}
+
+export interface PluginSearchResult {
+  plugin: PluginSummary
+  marketplaceName: string
+  marketplacePath: string | null
+}
+
+export interface PluginSearchResponse {
+  data: PluginSearchResult[]
+  nextCursor: string | null
+}
+
+export interface PluginDetail {
+  marketplaceName: string
+  marketplacePath: string | null
+  summary: PluginSummary
+  shareUrl: string | null
+  description: string | null
+  skills: Array<{
+    name: string
+    description: string
+    shortDescription: string | null
+    path: string | null
+    enabled: boolean
+  }>
+  onboardingSkill: unknown | null
+  hooks: Array<{ key: string; eventName: string }>
+  apps: Array<{
+    id: string
+    name: string
+    description: string | null
+    installUrl: string | null
+    category: string | null
+  }>
+  appTemplates: unknown[]
+  mcpServers: string[]
+  scheduledTasks: unknown[] | null
+}
+
+export interface PluginReadResponse {
+  plugin: PluginDetail
+}
+
+export interface SkillMetadata {
+  name: string
+  description: string
+  shortDescription?: string
+  path: string
+  scope: string
+  enabled: boolean
+  pluginId: string | null
+  [key: string]: unknown
+}
+
+export interface SkillsListEntry {
+  cwd: string
+  skills: SkillMetadata[]
+  errors: Array<{ path?: string; message?: string; [key: string]: unknown }>
+}
+
+export interface SkillsListResponse {
+  data: SkillsListEntry[]
+}
+
+export interface SkillErrorInfo {
+  path?: string
+  message?: string
+  [key: string]: unknown
+}
+
+export interface HookMetadata {
+  key: string
+  eventName: string
+  matcher: string | null
+  timeoutSec: number
+  statusMessage: string | null
+  sourcePath: string
+  pluginId: string | null
+  enabled: boolean
+  isManaged: boolean
+  handlerType: string
+  command?: string
+  server?: string
+  tool?: string
+  [key: string]: unknown
+}
+
+export interface HooksListEntry {
+  cwd: string
+  hooks: HookMetadata[]
+  warnings: string[]
+  errors: Array<{ path?: string; message?: string; [key: string]: unknown }>
+}
+
+export interface HooksListResponse {
+  data: HooksListEntry[]
+}
+
+export interface McpServerStatus {
+  name: string
+  runtimeStatus: string | null
+  pluginId: string | null
+  httpOrigin: string | null
+  httpUrl?: string | null
+  serverInfo: { name?: string; version?: string; [key: string]: unknown } | null
+  tools: Record<string, unknown>
+  resources?: unknown[]
+  resourceTemplates?: unknown[]
+  authStatus?: string
+  [key: string]: unknown
+}
+
+export interface McpServerStatusListResponse {
+  data: McpServerStatus[]
+  nextCursor: string | null
+}
+
+export interface MarketplaceAddResponse {
+  marketplaceName: string
+  installedRoot: string
+  alreadyAdded: boolean
+}
+
 export interface ModelConfigPatch {
   providerId: string
   model: string
@@ -222,6 +387,20 @@ export type AllowedRpcMethod =
   | 'thread/name/set'
   | 'thread/archive'
   | 'thread/delete'
+  | 'plugin/list'
+  | 'plugin/read'
+  | 'plugin/search'
+  | 'plugin/install'
+  | 'plugin/uninstall'
+  | 'plugin/reconcile'
+  | 'marketplace/add'
+  | 'marketplace/remove'
+  | 'marketplace/upgrade'
+  | 'skills/list'
+  | 'skills/config/write'
+  | 'skills/extraRoots/set'
+  | 'hooks/list'
+  | 'mcpServerStatus/list'
   | 'turn/start'
   | 'turn/interrupt'
   | 'turn/steer'
@@ -258,6 +437,20 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/name/set',
   'thread/archive',
   'thread/delete',
+  'plugin/list',
+  'plugin/read',
+  'plugin/search',
+  'plugin/install',
+  'plugin/uninstall',
+  'plugin/reconcile',
+  'marketplace/add',
+  'marketplace/remove',
+  'marketplace/upgrade',
+  'skills/list',
+  'skills/config/write',
+  'skills/extraRoots/set',
+  'hooks/list',
+  'mcpServerStatus/list',
   'turn/start',
   'turn/interrupt',
   'turn/steer'

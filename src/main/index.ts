@@ -395,7 +395,9 @@ function registerIpcHandlers(): void {
         throw new Error(status.error || 'Codex 尚未连接')
       }
       const cleanParams = validateRpcCall(method, params)
-      return client.request<T>(method, cleanParams)
+      const timeoutMs =
+        method === 'plugin/list' || method === 'plugin/search' ? 15_000 : undefined
+      return client.request<T>(method, cleanParams, timeoutMs)
     },
     respondServerRequest: async (requestId: RpcId, result: unknown) => {
       if ((typeof requestId !== 'string' && typeof requestId !== 'number') || typeof result === 'undefined') {

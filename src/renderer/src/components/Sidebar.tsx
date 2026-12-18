@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Blocks,
   ChevronRight,
   Folder,
   FolderPlus,
@@ -31,6 +32,7 @@ interface SidebarProps {
   searchOpen: boolean
   onToggleSearch: () => void
   onNewThread: () => void
+  onOpenPlugins: () => void
   onSelectThread: (threadId: string) => void
   onChooseCwd: () => void
   onNewThreadInCwd: (cwd: string) => void
@@ -94,6 +96,7 @@ export function Sidebar({
   searchOpen,
   onToggleSearch,
   onNewThread,
+  onOpenPlugins,
   onSelectThread,
   onChooseCwd,
   onNewThreadInCwd,
@@ -349,6 +352,15 @@ export function Sidebar({
           <button
             type="button"
             className="rail-button"
+            onClick={onOpenPlugins}
+            title="插件"
+            aria-label="插件"
+          >
+            <Blocks size={18} />
+          </button>
+          <button
+            type="button"
+            className="rail-button"
             onClick={onChooseCwd}
             disabled={navigationDisabled}
             title={`工作目录：${currentCwd || '未选择'}`}
@@ -411,6 +423,11 @@ export function Sidebar({
         >
           {navigationDisabled ? <Loader2 size={16} className="spin" /> : <SquarePen size={16} />}
           <span>新聊天</span>
+        </button>
+
+        <button type="button" className="nav-item" onClick={onOpenPlugins}>
+          <Blocks size={16} />
+          <span>插件</span>
         </button>
 
         {query ? (
