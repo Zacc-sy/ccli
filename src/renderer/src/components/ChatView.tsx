@@ -45,6 +45,9 @@ interface ChatViewProps {
   onOpenSettings: () => void
   onConfigChange: (patch: Partial<SessionConfig>) => void
   onProviderChange: (providerId: string) => void
+  projects: string[]
+  onChooseCwd: () => void
+  onSelectProject: (cwd: string) => void
 }
 
 function planStepTone(status: string): 'done' | 'active' | 'pending' {
@@ -159,7 +162,10 @@ export function ChatView({
   onReconnect,
   onOpenSettings,
   onConfigChange,
-  onProviderChange
+  onProviderChange,
+  projects,
+  onChooseCwd,
+  onSelectProject
 }: ChatViewProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -315,6 +321,9 @@ export function ChatView({
         providerCatalog={providerCatalog}
         onConfigChange={onConfigChange}
         onProviderChange={onProviderChange}
+        projects={projects}
+        onChooseCwd={onChooseCwd}
+        onSelectProject={onSelectProject}
       />
     </main>
   )

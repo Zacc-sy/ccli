@@ -35,7 +35,6 @@ export type SettingsSection =
   | 'data'
   | 'about'
   | 'plugin-installed'
-  | 'plugin-discover'
   | 'plugin-marketplaces'
   | 'plugin-skills'
   | 'plugin-hooks'
@@ -64,7 +63,6 @@ const NAV_GROUPS: SettingsGroup[] = [
     label: '插件',
     items: [
       { id: 'plugin-installed', label: '已安装插件', icon: Blocks },
-      { id: 'plugin-discover', label: '发现插件', icon: Search },
       { id: 'plugin-marketplaces', label: '插件市场', icon: Store },
       { id: 'plugin-skills', label: '技能', icon: Sparkles },
       { id: 'plugin-hooks', label: 'Hooks', icon: Webhook },
@@ -96,8 +94,7 @@ const SECTION_META: Record<SettingsSection, { title: string; subtitle: string }>
   data: { title: '工作目录', subtitle: '本地会话与项目数据' },
   about: { title: '关于 ccli', subtitle: '版本与运行环境' },
   'plugin-installed': { title: '已安装插件', subtitle: '管理当前已安装的 Codex 插件' },
-  'plugin-discover': { title: '发现插件', subtitle: '搜索并安装新的插件' },
-  'plugin-marketplaces': { title: '插件市场', subtitle: '管理插件来源与市场' },
+  'plugin-marketplaces': { title: '插件市场', subtitle: '浏览、搜索并安装插件；管理市场源' },
   'plugin-skills': { title: '技能', subtitle: '查看与启用/禁用可用技能' },
   'plugin-hooks': { title: 'Hooks', subtitle: '查看插件与配置注册的 Hooks' },
   'plugin-mcp': { title: 'MCP 服务器', subtitle: '查看 MCP 服务器状态与工具清单' }
@@ -105,7 +102,6 @@ const SECTION_META: Record<SettingsSection, { title: string; subtitle: string }>
 
 function pluginTabFromSection(section: SettingsSection): PluginTab {
   if (section === 'plugin-installed') return 'installed'
-  if (section === 'plugin-discover') return 'discover'
   if (section === 'plugin-marketplaces') return 'marketplaces'
   if (section === 'plugin-skills') return 'skills'
   if (section === 'plugin-hooks') return 'hooks'

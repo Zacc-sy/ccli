@@ -1,5 +1,14 @@
-import { useEffect, useRef } from 'react'
-import { ArrowUp, Cpu, FolderOpen, Loader2, Square } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUp,
+  ChevronDown,
+  Cpu,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Loader2,
+  Square
+} from 'lucide-react'
 import type { JSX, KeyboardEvent } from 'react'
 import type { CodexModel, ModelProviderSummary } from '@shared/protocol'
 import type { SessionConfig } from '../types'
@@ -27,6 +36,9 @@ interface ComposerProps {
   providerCatalog: Record<string, CodexModel[]>
   onConfigChange: (patch: Partial<SessionConfig>) => void
   onProviderChange: (providerId: string) => void
+  projects: string[]
+  onChooseCwd: () => void
+  onSelectProject: (cwd: string) => void
 }
 
 const APPROVAL_OPTIONS: Array<{ value: SessionConfig['approval']; label: string }> = [
@@ -56,10 +68,14 @@ export function Composer({
   providers,
   providerCatalog,
   onConfigChange,
-  onProviderChange
+  onProviderChange,
+  projects,
+  onChooseCwd,
+  onSelectProject
 }: ComposerProps): JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const composingRef = useRef(false)
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
 
   useEffect(() => {
     const textarea = textareaRef.current
@@ -90,6 +106,17 @@ export function Composer({
   const effortDisplay = config.effort ? reasoningEffortLabel(config.effort) : ''
   const modelLabel = `${providerName} · ${modelDisplay}${effortDisplay ? ` · ${effortDisplay}` : ''}`
   const folderName = getBaseName(config.cwd) || '未选择目录'
+  const projectOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const cwd of [config.cwd, ...projects]) {
+      const value = (cwd ?? '').trim()
+      if (!value || seen.has(value)) continue
+      seen.add(value)
+      result.push(value)
+    }
+    return result
+  }, [config.cwd, projects])
 
   const inputDisabled = switching || submitting || stopping
   const canSend = connected && !inputDisabled && value.trim().length > 0
@@ -129,10 +156,56 @@ export function Composer({
       ) : null}
 
       <div className="composer-context">
-        <span className="context-chip" title={config.cwd}>
-          <FolderOpen size={13} />
-          <span>{folderName}</span>
-        </span>
+        <div className="composer-project-picker">
+          <button
+            type="button"
+            className="project-picker-button"
+            onClick={() => setProjectMenuOpen((open) => !open)}
+            title={config.cwd || '选择项目'}
+            aria-haspopup="menu"
+            aria-expanded={projectMenuOpen}
+          >
+            <FolderOpen size={13} />
+            <span>{folderName}</span>
+            <ChevronDown size={12} />
+          </button>
+          {projectMenuOpen ? (
+            <>
+              <div className="project-picker-backdrop" onClick={() => setProjectMenuOpen(false)} />
+              <div className="project-picker-menu" role="menu" aria-label="选择项目">
+                <div className="project-picker-label">项目</div>
+                {projectOptions.map((cwd) => (
+                  <button
+                    key={cwd}
+                    type="button"
+                    role="menuitem"
+                    className={`project-picker-item ${cwd === config.cwd ? 'is-active' : ''}`}
+                    onClick={() => {
+                      onSelectProject(cwd)
+                      setProjectMenuOpen(false)
+                    }}
+                  >
+                    <Folder size={13} />
+                    <span className="project-picker-name">{getBaseName(cwd) || cwd}</span>
+                    <span className="project-picker-path" title={cwd}>{cwd}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="project-picker-item project-picker-new"
+                  onClick={() => {
+                    onChooseCwd()
+                    setProjectMenuOpen(false)
+                  }}
+                >
+                  <FolderPlus size={13} />
+                  <span>新建项目…</span>
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
         <span className="context-chip" title={modelLabel}>
           <Cpu size={13} />
           <span>{modelLabel}</span>

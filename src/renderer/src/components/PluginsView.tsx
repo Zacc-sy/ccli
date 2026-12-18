@@ -34,7 +34,7 @@ import type {
 } from '@shared/protocol'
 import { errorMessage } from '../lib/format'
 
-export type PluginTab = 'installed' | 'discover' | 'marketplaces' | 'skills' | 'hooks' | 'mcp'
+export type PluginTab = 'installed' | 'marketplaces' | 'skills' | 'hooks' | 'mcp'
 
 interface PluginsViewProps {
   cwd: string
@@ -51,8 +51,7 @@ interface InstalledPlugin {
 
 const NAV_ITEMS: Array<{ id: PluginTab; label: string; icon: typeof Blocks }> = [
   { id: 'installed', label: '已安装', icon: Blocks },
-  { id: 'discover', label: '发现', icon: Search },
-  { id: 'marketplaces', label: '市场', icon: Store },
+  { id: 'marketplaces', label: '插件市场', icon: Store },
   { id: 'skills', label: '技能', icon: Sparkles },
   { id: 'hooks', label: 'Hooks', icon: Webhook },
   { id: 'mcp', label: 'MCP 服务器', icon: Plug }
@@ -60,8 +59,7 @@ const NAV_ITEMS: Array<{ id: PluginTab; label: string; icon: typeof Blocks }> = 
 
 const TAB_META: Record<PluginTab, { title: string; subtitle: string }> = {
   installed: { title: '已安装插件', subtitle: '管理当前已安装的 Codex 插件' },
-  discover: { title: '发现插件', subtitle: '搜索并安装新的插件' },
-  marketplaces: { title: '插件市场', subtitle: '管理插件来源与市场' },
+  marketplaces: { title: '插件市场', subtitle: '浏览、搜索并安装插件；管理市场源' },
   skills: { title: '技能', subtitle: '查看与启用/禁用可用技能' },
   hooks: { title: 'Hooks', subtitle: '查看插件与配置注册的 Hooks' },
   mcp: { title: 'MCP 服务器', subtitle: '查看 MCP 服务器状态与工具清单' }
@@ -385,11 +383,13 @@ export function PluginsView({
     )
   }
 
-  const renderDiscover = (): JSX.Element => {
+  const renderMarketplaces = (): JSX.Element => {
     if (pluginsLoading && !pluginList) {
       return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
     }
     const results = searchResults ?? allPlugins
+    const marketplaces = pluginList?.marketplaces ?? []
+    const loadErrors = pluginList?.marketplaceLoadErrors ?? []
     return (
       <>
         <div className="plugin-search">
@@ -413,6 +413,7 @@ export function PluginsView({
             搜索
           </button>
         </div>
+
         {results.length === 0 ? (
           <div className="plugin-empty">{searchResults ? '没有匹配的插件' : '暂无可安装的插件'}</div>
         ) : (
@@ -454,100 +455,92 @@ export function PluginsView({
             })}
           </div>
         )}
-      </>
-    )
-  }
 
-  const renderMarketplaces = (): JSX.Element => {
-    if (pluginsLoading && !pluginList) {
-      return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
-    }
-    const marketplaces = pluginList?.marketplaces ?? []
-    const loadErrors = pluginList?.marketplaceLoadErrors ?? []
-    return (
-      <>
-        <div className="plugin-add-marketplace">
-          <input
-            className="settings-control"
-            aria-label="市场来源"
-            value={marketplaceSource}
-            placeholder="市场来源（Git / npm / 本地路径）"
-            spellCheck={false}
-            onChange={(event) => setMarketplaceSource(event.target.value)}
-          />
-          <input
-            className="settings-control"
-            aria-label="市场引用"
-            value={marketplaceRef}
-            placeholder="分支或标签（可选）"
-            spellCheck={false}
-            onChange={(event) => setMarketplaceRef(event.target.value)}
-          />
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => void addMarketplace()}
-            disabled={!marketplaceSource.trim() || busyId === 'marketplace:add'}
-          >
-            {busyId === 'marketplace:add' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
-            添加市场
-          </button>
-        </div>
-        <div className="settings-actions">
-          <button
-            type="button"
-            className="button subtle"
-            onClick={() => void upgradeMarketplaces()}
-            disabled={busyId === 'marketplace:upgrade:all'}
-          >
-            {busyId === 'marketplace:upgrade:all' ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
-            升级全部市场
-          </button>
-        </div>
-        {loadErrors.length > 0 ? (
-          <div className="plugin-warning">
-            {loadErrors.map((entry, index) => (
-              <div key={`${entry.marketplaceName ?? 'market'}-${index}`}>
-                {entry.marketplaceName ? `${entry.marketplaceName}：` : ''}{entry.message ?? '市场加载失败'}
-              </div>
-            ))}
+        <div className="plugin-sources-section">
+          <div className="plugin-sources-heading">市场源</div>
+          <div className="plugin-add-marketplace">
+            <input
+              className="settings-control"
+              aria-label="市场来源"
+              value={marketplaceSource}
+              placeholder="市场来源（Git / npm / 本地路径）"
+              spellCheck={false}
+              onChange={(event) => setMarketplaceSource(event.target.value)}
+            />
+            <input
+              className="settings-control"
+              aria-label="市场引用"
+              value={marketplaceRef}
+              placeholder="分支或标签（可选）"
+              spellCheck={false}
+              onChange={(event) => setMarketplaceRef(event.target.value)}
+            />
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => void addMarketplace()}
+              disabled={!marketplaceSource.trim() || busyId === 'marketplace:add'}
+            >
+              {busyId === 'marketplace:add' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+              添加市场
+            </button>
           </div>
-        ) : null}
-        {marketplaces.length === 0 ? (
-          <div className="plugin-empty">还没有配置插件市场。</div>
-        ) : (
-          <div className="plugin-list">
-            {marketplaces.map((marketplace) => (
-              <div className="plugin-card" key={marketplace.name}>
-                <div className="plugin-card-main">
-                  <div className="plugin-card-title-row">
-                    <span className="plugin-name">{marketplace.interface?.displayName || marketplace.name}</span>
-                    <span className="plugin-version">{marketplace.plugins.length} 个插件</span>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="button subtle"
+              onClick={() => void upgradeMarketplaces()}
+              disabled={busyId === 'marketplace:upgrade:all'}
+            >
+              {busyId === 'marketplace:upgrade:all' ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+              升级全部市场
+            </button>
+          </div>
+          {loadErrors.length > 0 ? (
+            <div className="plugin-warning">
+              {loadErrors.map((entry, index) => (
+                <div key={`${entry.marketplaceName ?? 'market'}-${index}`}>
+                  {entry.marketplaceName ? `${entry.marketplaceName}：` : ''}{entry.message ?? '市场加载失败'}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {marketplaces.length === 0 ? (
+            <div className="plugin-empty">还没有配置插件市场。</div>
+          ) : (
+            <div className="plugin-list">
+              {marketplaces.map((marketplace) => (
+                <div className="plugin-card" key={marketplace.name}>
+                  <div className="plugin-card-main">
+                    <div className="plugin-card-title-row">
+                      <span className="plugin-name">{marketplace.interface?.displayName || marketplace.name}</span>
+                      <span className="plugin-version">{marketplace.plugins.length} 个插件</span>
+                    </div>
+                    <div className="plugin-meta">{marketplace.path || '远程市场'}</div>
                   </div>
-                  <div className="plugin-meta">{marketplace.path || '远程市场'}</div>
+                  <div className="plugin-actions">
+                    <button
+                      type="button"
+                      className="button subtle small"
+                      onClick={() => void upgradeMarketplaces(marketplace.name)}
+                      disabled={busyId === `marketplace:upgrade:${marketplace.name}`}
+                    >
+                      升级
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger small"
+                      onClick={() => void removeMarketplace(marketplace.name)}
+                      disabled={busyId === `marketplace:remove:${marketplace.name}`}
+                    >
+                      移除
+                    </button>
+                  </div>
                 </div>
-                <div className="plugin-actions">
-                  <button
-                    type="button"
-                    className="button subtle small"
-                    onClick={() => void upgradeMarketplaces(marketplace.name)}
-                    disabled={busyId === `marketplace:upgrade:${marketplace.name}`}
-                  >
-                    升级
-                  </button>
-                  <button
-                    type="button"
-                    className="button danger small"
-                    onClick={() => void removeMarketplace(marketplace.name)}
-                    disabled={busyId === `marketplace:remove:${marketplace.name}`}
-                  >
-                    移除
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
       </>
     )
   }
@@ -831,7 +824,6 @@ export function PluginsView({
       ) : (
         <>
           {tab === 'installed' ? renderInstalled() : null}
-          {tab === 'discover' ? renderDiscover() : null}
           {tab === 'marketplaces' ? renderMarketplaces() : null}
           {tab === 'skills' ? renderSkills() : null}
           {tab === 'hooks' ? renderHooks() : null}

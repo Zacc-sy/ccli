@@ -330,6 +330,42 @@ export interface MarketplaceAddResponse {
   alreadyAdded: boolean
 }
 
+export interface CommandExecResponse {
+  exitCode: number
+  stdout: string
+  stderr: string
+}
+
+export interface FsReadDirectoryEntry {
+  fileName: string
+  isDirectory: boolean
+  isFile: boolean
+}
+
+export interface FsReadDirectoryResponse {
+  entries: FsReadDirectoryEntry[]
+}
+
+export interface FsReadFileResponse {
+  dataBase64: string
+}
+
+export interface FsWriteFileResponse {}
+
+export interface FsGetMetadataResponse {
+  isDirectory: boolean
+  isFile: boolean
+  isSymlink: boolean
+  createdAtMs: number
+  modifiedAtMs: number
+  sizeBytes: number
+}
+
+export interface FileFilter {
+  name: string
+  extensions: string[]
+}
+
 export interface ModelConfigPatch {
   providerId: string
   model: string
@@ -402,6 +438,15 @@ export type AllowedRpcMethod =
   | 'skills/extraRoots/set'
   | 'hooks/list'
   | 'mcpServerStatus/list'
+  | 'command/exec'
+  | 'command/exec/write'
+  | 'command/exec/resize'
+  | 'command/exec/terminate'
+  | 'fs/readDirectory'
+  | 'fs/readFile'
+  | 'fs/writeFile'
+  | 'fs/getMetadata'
+  | 'fs/createDirectory'
   | 'turn/start'
   | 'turn/interrupt'
   | 'turn/steer'
@@ -421,6 +466,7 @@ export interface CcliBridge {
   rejectServerRequest(requestId: RpcId, message: string): Promise<void>
   chooseDirectory(defaultPath?: string): Promise<string | null>
   chooseExecutable(defaultPath?: string): Promise<string | null>
+  chooseFile(filters?: FileFilter[]): Promise<string | null>
   saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openExternal(url: string): Promise<void>
   copyText(text: string): Promise<void>
@@ -453,6 +499,15 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'skills/extraRoots/set',
   'hooks/list',
   'mcpServerStatus/list',
+  'command/exec',
+  'command/exec/write',
+  'command/exec/resize',
+  'command/exec/terminate',
+  'fs/readDirectory',
+  'fs/readFile',
+  'fs/writeFile',
+  'fs/getMetadata',
+  'fs/createDirectory',
   'turn/start',
   'turn/interrupt',
   'turn/steer'

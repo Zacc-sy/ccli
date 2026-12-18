@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, PanelRight, Search } from 'lucide-react'
 import type {
   AppSettings,
   BootstrapData,
@@ -19,6 +19,7 @@ import { sandboxModeToTurnPolicy } from '@shared/policy'
 import { ApprovalDialog } from './components/ApprovalDialog'
 import { ChatView } from './components/ChatView'
 import { SettingsModal, type SettingsSection } from './components/SettingsModal'
+import { WorkspacePanel } from './components/WorkspacePanel'
 import { Sidebar } from './components/Sidebar'
 import type { GlobalNotice, SessionConfig } from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
@@ -110,6 +111,7 @@ export function App(): JSX.Element {
   const [stopping, setStopping] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('model')
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [searchOpen, setSearchOpen] = useState(false)
   const [pendingRequests, setPendingRequests] = useState<ServerRequest[]>([])
@@ -848,6 +850,17 @@ export function App(): JSX.Element {
           )}
         </div>
         <div className="title-bar-drag" />
+        <div className="title-bar-actions">
+          <button
+            type="button"
+            className="title-bar-button"
+            onClick={() => setWorkspaceOpen(true)}
+            aria-label="新标签页"
+            title="新标签页"
+          >
+            <PanelRight size={17} />
+          </button>
+        </div>
       </header>
 
       <div className="app-body">
@@ -892,7 +905,17 @@ export function App(): JSX.Element {
         onOpenSettings={() => openSettings('model')}
         onConfigChange={handleConfigChange}
         onProviderChange={handleProviderChange}
+        projects={settings?.projects ?? []}
+        onChooseCwd={() => void handleChooseCwd()}
+        onSelectProject={handleNewThreadInCwd}
       />
+      {workspaceOpen ? (
+        <WorkspacePanel
+          cwd={config.cwd}
+          onClose={() => setWorkspaceOpen(false)}
+          onInsertPrompt={(text) => setComposerValue(text)}
+        />
+      ) : null}
       </div>
       {settingsOpen && settings ? (
         <SettingsModal

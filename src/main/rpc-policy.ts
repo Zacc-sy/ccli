@@ -88,6 +88,84 @@ function optionalAbsolutePathArray(
   })
 }
 
+function requiredAbsolutePath(value: unknown, label: string): string {
+  const result = optionalAbsolutePath(value, label)
+  if (!result) throw new Error(`缺少 ${label}`)
+  return result
+}
+
+function requiredStringArray(
+  value: unknown,
+  label: string,
+  maxItems = 100,
+  maxLength = 4096
+): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxItems) {
+    throw new Error(`${label} 无效`)
+  }
+  return value.map((entry) => {
+    if (typeof entry !== 'string' || !entry.trim() || entry.length > maxLength) {
+      throw new Error(`${label} 条目无效`)
+    }
+    return entry
+  })
+}
+
+function optionalBase64(value: unknown, label: string, maxBytes = 1024 * 1024): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') throw new Error(`${label} 无效`)
+  if (value.length === 0) return ''
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error(`${label} 不是 base64`)
+  if (Buffer.byteLength(value, 'utf8') > maxBytes * 2) throw new Error(`${label} 过大`)
+  return value
+}
+
+function requiredBase64(value: unknown, label: string, maxBytes = 1024 * 1024): string {
+  const result = optionalBase64(value, label, maxBytes)
+  if (!result) throw new Error(`缺少 ${label}`)
+  return result
+}
+
+function optionalTerminalSize(value: unknown, label: string): { rows: number; cols: number } | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value)) throw new Error(`${label} 无效`)
+  const rows = value.rows
+  const cols = value.cols
+  if (
+    typeof rows !== 'number' || !Number.isInteger(rows) || rows < 1 || rows > 500 ||
+    typeof cols !== 'number' || !Number.isInteger(cols) || cols < 1 || cols > 1000
+  ) {
+    throw new Error(`${label} 无效`)
+  }
+  return { rows, cols }
+}
+
+function requiredTerminalSize(value: unknown, label: string): { rows: number; cols: number } {
+  const result = optionalTerminalSize(value, label)
+  if (!result) throw new Error(`缺少 ${label}`)
+  return result
+}
+
+function optionalEnv(value: unknown, label: string): Record<string, string | null> | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isRecord(value)) throw new Error(`${label} 无效`)
+  const result: Record<string, string | null> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!key || key.length > 256 || Object.keys(result).length >= 100) {
+      throw new Error(`${label} 无效`)
+    }
+    if (entry === null) {
+      result[key] = null
+      continue
+    }
+    if (typeof entry !== 'string' || entry.length > 4096) {
+      throw new Error(`${label} 无效`)
+    }
+    result[key] = entry
+  }
+  return result
+}
+
 function optionalApprovalPolicy(value: unknown): ApprovalPolicy | undefined {
   if (value === undefined || value === null) {
     return undefined
@@ -433,6 +511,77 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       if (serverName) clean.serverName = serverName
       if (connectorId) clean.connectorId = connectorId
       if (environmentId) clean.environmentId = environmentId
+      return clean
+    }
+    case 'command/exec': {
+      clean.command = requiredStringArray(params.command, '命令')
+      const processId = optionalString(params.processId, '进程ID', 128)
+      const tty = optionalBoolean(params.tty, 'tty')
+      const streamStdin = optionalBoolean(params.streamStdin, 'streamStdin')
+      const streamStdoutStderr = optionalBoolean(params.streamStdoutStderr, 'streamStdoutStderr')
+      const outputBytesCap = optionalPositiveInteger(params.outputBytesCap, '输出上限', 100_000_000)
+      const disableOutputCap = optionalBoolean(params.disableOutputCap, 'disableOutputCap')
+      const disableTimeout = optionalBoolean(params.disableTimeout, 'disableTimeout')
+      const timeoutMs = optionalPositiveInteger(params.timeoutMs, '超时', 3_600_000)
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const env = optionalEnv(params.env, '环境变量')
+      const size = optionalTerminalSize(params.size, '终端尺寸')
+      const permissionProfile = optionalString(params.permissionProfile, '权限配置', 128)
+      if (processId) clean.processId = processId
+      if (tty !== undefined) clean.tty = tty
+      if (streamStdin !== undefined) clean.streamStdin = streamStdin
+      if (streamStdoutStderr !== undefined) clean.streamStdoutStderr = streamStdoutStderr
+      if (outputBytesCap !== undefined) clean.outputBytesCap = outputBytesCap
+      if (disableOutputCap !== undefined) clean.disableOutputCap = disableOutputCap
+      if (disableTimeout !== undefined) clean.disableTimeout = disableTimeout
+      if (timeoutMs !== undefined) clean.timeoutMs = timeoutMs
+      if (cwd) clean.cwd = cwd
+      if (env) clean.env = env
+      if (size) clean.size = size
+      if (params.sandboxPolicy !== undefined && params.sandboxPolicy !== null) {
+        clean.sandboxPolicy = normalizeTurnSandboxPolicy(params.sandboxPolicy)
+      }
+      if (permissionProfile) clean.permissionProfile = permissionProfile
+      return clean
+    }
+    case 'command/exec/write': {
+      clean.processId = requiredString(params.processId, '进程ID', 128)
+      const deltaBase64 = optionalBase64(params.deltaBase64, '输入内容', 1024 * 1024)
+      const closeStdin = optionalBoolean(params.closeStdin, 'closeStdin')
+      if (deltaBase64 !== undefined) clean.deltaBase64 = deltaBase64
+      if (closeStdin !== undefined) clean.closeStdin = closeStdin
+      return clean
+    }
+    case 'command/exec/resize': {
+      clean.processId = requiredString(params.processId, '进程ID', 128)
+      clean.size = requiredTerminalSize(params.size, '终端尺寸')
+      return clean
+    }
+    case 'command/exec/terminate': {
+      clean.processId = requiredString(params.processId, '进程ID', 128)
+      return clean
+    }
+    case 'fs/readDirectory': {
+      clean.path = requiredAbsolutePath(params.path, '目录路径')
+      return clean
+    }
+    case 'fs/readFile': {
+      clean.path = requiredAbsolutePath(params.path, '文件路径')
+      return clean
+    }
+    case 'fs/writeFile': {
+      clean.path = requiredAbsolutePath(params.path, '文件路径')
+      clean.dataBase64 = requiredBase64(params.dataBase64, '文件内容', 20 * 1024 * 1024)
+      return clean
+    }
+    case 'fs/getMetadata': {
+      clean.path = requiredAbsolutePath(params.path, '路径')
+      return clean
+    }
+    case 'fs/createDirectory': {
+      clean.path = requiredAbsolutePath(params.path, '目录路径')
+      const recursive = optionalBoolean(params.recursive, 'recursive')
+      if (recursive !== undefined) clean.recursive = recursive
       return clean
     }
     default: {

@@ -68,6 +68,7 @@ const FORWARDED_NOTIFICATION_METHODS = new Set<string>([
   'thread/settings/updated',
   'error',
   'warning',
+  'command/exec/outputDelta',
   'mcpServer/startupStatus/updated'
 ])
 
@@ -525,6 +526,35 @@ function registerIpcHandlers(): void {
     assertTrusted(event)
     return bridge.chooseExecutable(typeof defaultPath === 'string' ? defaultPath : undefined)
   })
+  ipcMain.handle('ccli:choose-file', async (event, filters: unknown) => {
+    assertTrusted(event)
+    const safeFilters = Array.isArray(filters)
+      ? filters
+          .filter((entry) => entry && typeof entry === 'object')
+          .map((entry) => {
+            const item = entry as { name?: unknown; extensions?: unknown }
+            return {
+              name: typeof item.name === 'string' ? item.name.slice(0, 120) : '文件',
+              extensions: Array.isArray(item.extensions)
+                ? item.extensions
+                    .filter((extension): extension is string => typeof extension === 'string')
+                    .map((extension) => extension.replace(/^\./, '').slice(0, 16))
+                    .slice(0, 20)
+                : []
+            }
+          })
+          .slice(0, 10)
+      : []
+    const options: Electron.OpenDialogOptions = {
+      title: '选择文件',
+      properties: ['openFile'],
+      ...(safeFilters.length > 0 ? { filters: safeFilters } : {})
+    }
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+  })
   ipcMain.handle('ccli:save-settings', async (event, patch: unknown) => {
     assertTrusted(event)
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
@@ -561,6 +591,16 @@ function attachWindowHandlers(window: BrowserWindow): void {
   })
   window.webContents.on('will-navigate', (event, url) => {
     if (url !== window.webContents.getURL()) {
+      event.preventDefault()
+    }
+  })
+  window.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    webPreferences.contextIsolation = true
+    webPreferences.nodeIntegration = false
+    webPreferences.sandbox = true
+    delete webPreferences.preload
+    const src = typeof params.src === 'string' ? params.src : ''
+    if (!/^(https?:|about:blank)/i.test(src)) {
       event.preventDefault()
     }
   })
@@ -612,6 +652,7 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      webviewTag: true,
       spellcheck: true
     }
   })

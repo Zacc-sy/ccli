@@ -5,6 +5,7 @@ import type {
   BootstrapData,
   CcliBridge,
   CodexBridgeEvent,
+  FileFilter,
   RpcId
 } from '../shared/protocol'
 
@@ -21,6 +22,8 @@ const bridge: CcliBridge = {
     ipcRenderer.invoke('ccli:choose-directory', defaultPath) as Promise<string | null>,
   chooseExecutable: (defaultPath?: string) =>
     ipcRenderer.invoke('ccli:choose-executable', defaultPath) as Promise<string | null>,
+  chooseFile: (filters?: FileFilter[]) =>
+    ipcRenderer.invoke('ccli:choose-file', filters) as Promise<string | null>,
   saveSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('ccli:save-settings', patch) as Promise<AppSettings>,
   openExternal: (url: string) => ipcRenderer.invoke('ccli:open-external', url) as Promise<void>,

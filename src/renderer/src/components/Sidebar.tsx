@@ -3,7 +3,6 @@ import {
   Blocks,
   ChevronRight,
   Folder,
-  FolderPlus,
   Loader2,
   MoreHorizontal,
   Pin,
@@ -566,15 +565,6 @@ export function Sidebar({
                 {projectGroups.length === 0 ? (
                   <div className="thread-list-empty">还没有项目会话</div>
                 ) : null}
-                <button
-                  type="button"
-                  className="project-add-row"
-                  onClick={onChooseCwd}
-                  disabled={navigationDisabled}
-                >
-                  <FolderPlus size={15} />
-                  <span>新建项目…</span>
-                </button>
               </div>
             </div>
 
