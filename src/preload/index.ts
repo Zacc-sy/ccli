@@ -6,6 +6,7 @@ import type {
   CcliBridge,
   CodexBridgeEvent,
   FileFilter,
+  PluginCatalogResponse,
   RpcId
 } from '../shared/protocol'
 
@@ -14,6 +15,8 @@ const bridge: CcliBridge = {
   reconnect: () => ipcRenderer.invoke('ccli:reconnect') as Promise<BootstrapData>,
   rpc: <T = unknown>(method: AllowedRpcMethod, params?: unknown) =>
     ipcRenderer.invoke('ccli:rpc', method, params) as Promise<T>,
+  listPluginCatalog: (force?: boolean) =>
+    ipcRenderer.invoke('ccli:plugin-catalog', force === true) as Promise<PluginCatalogResponse>,
   respondServerRequest: (requestId: RpcId, result: unknown) =>
     ipcRenderer.invoke('ccli:respond-request', requestId, result) as Promise<void>,
   rejectServerRequest: (requestId: RpcId, message: string) =>

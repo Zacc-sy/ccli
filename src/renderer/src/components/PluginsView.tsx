@@ -23,11 +23,10 @@ import type {
   MarketplaceAddResponse,
   McpServerStatus,
   McpServerStatusListResponse,
+  PluginCatalogEntry,
   PluginDetail,
   PluginListResponse,
   PluginReadResponse,
-  PluginSearchResponse,
-  PluginSearchResult,
   PluginSummary,
   SkillsListEntry,
   SkillsListResponse
@@ -65,17 +64,52 @@ const TAB_META: Record<PluginTab, { title: string; subtitle: string }> = {
   mcp: { title: 'MCP 服务器', subtitle: '查看 MCP 服务器状态与工具清单' }
 }
 
-function sourceLabel(source: Record<string, unknown>): string {
-  const type = typeof source.type === 'string' ? source.type : 'unknown'
-  if (type === 'local') return `本地 · ${typeof source.path === 'string' ? source.path : ''}`
-  if (type === 'git') return `Git · ${typeof source.url === 'string' ? source.url : ''}`
-  if (type === 'npm') return `npm · ${typeof source.package === 'string' ? source.package : ''}`
-  if (type === 'remote') return '远程市场'
-  return type
-}
-
 function pluginVersion(plugin: PluginSummary): string {
   return plugin.localVersion || plugin.version || ''
+}
+
+const MARKETPLACE_RANK: Record<string, number> = {
+  'openai-bundled': 0,
+  'openai-primary-runtime': 1,
+  'openai-curated-remote': 2
+}
+
+function marketplaceRank(name: string): number {
+  return MARKETPLACE_RANK[name] ?? 3
+}
+
+function catalogToSummary(entry: PluginCatalogEntry): PluginSummary {
+  const source: Record<string, unknown> =
+    entry.sourceType === 'local'
+      ? { type: 'local', path: entry.sourcePath }
+      : entry.sourceType === 'remote'
+        ? { type: 'remote', id: entry.pluginId }
+        : { type: entry.sourceType }
+  return {
+    id: entry.pluginId,
+    remotePluginId: entry.pluginId,
+    version: entry.version,
+    localVersion: entry.installed ? entry.version : null,
+    name: entry.name,
+    shareContext: null,
+    source,
+    installed: entry.installed,
+    installedAt: null,
+    enabled: entry.enabled,
+    installPolicy: entry.installPolicy as PluginSummary['installPolicy'],
+    installPolicySource: null,
+    mustShowInstallationInterstitial: null,
+    authPolicy: entry.authPolicy as PluginSummary['authPolicy'],
+    availability: 'AVAILABLE'
+  }
+}
+
+function catalogEntryToInstalled(entry: PluginCatalogEntry): InstalledPlugin {
+  return {
+    plugin: catalogToSummary(entry),
+    marketplaceName: entry.marketplaceName,
+    marketplacePath: entry.marketplacePath
+  }
 }
 
 function countTools(server: McpServerStatus): number {
@@ -96,9 +130,13 @@ export function PluginsView({
   const [notice, setNotice] = useState('')
   const [pluginList, setPluginList] = useState<PluginListResponse | null>(null)
   const [installedList, setInstalledList] = useState<PluginListResponse | null>(null)
+  const [catalog, setCatalog] = useState<PluginCatalogEntry[]>([])
+  const [catalogInstalled, setCatalogInstalled] = useState<PluginCatalogEntry[]>([])
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
-  const [searchResults, setSearchResults] = useState<PluginSearchResult[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  const [marketplaceFilter, setMarketplaceFilter] = useState('all')
+  const [visibleCount, setVisibleCount] = useState(80)
   const [skills, setSkills] = useState<SkillsListEntry[]>([])
   const [hooks, setHooks] = useState<HooksListEntry[]>([])
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([])
@@ -108,7 +146,7 @@ export function PluginsView({
   const [marketplaceSource, setMarketplaceSource] = useState('')
   const [marketplaceRef, setMarketplaceRef] = useState('')
 
-  const loadAll = useCallback(async (): Promise<void> => {
+  const loadAll = useCallback(async (forceCatalog = false): Promise<void> => {
     setLoading(true)
     setPluginsLoading(true)
     setError('')
@@ -137,20 +175,26 @@ export function PluginsView({
     }
     setLoading(false)
 
+    setCatalogLoading(true)
     try {
-      const [list, installed] = await Promise.all([
+      const [list, installed, catalogResult] = await Promise.all([
         window.ccli.rpc<PluginListResponse>('plugin/list', {
           cwds,
           marketplaceKinds: ['local']
         }),
-        window.ccli.rpc<PluginListResponse>('plugin/installed', { cwds })
+        window.ccli.rpc<PluginListResponse>('plugin/installed', { cwds }),
+        window.ccli.listPluginCatalog(forceCatalog)
       ])
       setPluginList(list)
       setInstalledList(installed)
+      setCatalogInstalled(Array.isArray(catalogResult?.installed) ? catalogResult.installed : [])
+      setCatalog(Array.isArray(catalogResult?.available) ? catalogResult.available : [])
+      setCatalogError(typeof catalogResult?.error === 'string' ? catalogResult.error : '')
     } catch (err) {
       setError(errorMessage(err, '插件列表加载失败'))
     } finally {
       setPluginsLoading(false)
+      setCatalogLoading(false)
     }
   }, [cwd])
 
@@ -159,6 +203,11 @@ export function PluginsView({
   }, [loadAll])
 
   const installedPlugins = useMemo<InstalledPlugin[]>(() => {
+    if (catalogInstalled.length > 0) {
+      return catalogInstalled
+        .map(catalogEntryToInstalled)
+        .sort((a, b) => a.plugin.name.localeCompare(b.plugin.name))
+    }
     const source = installedList ?? pluginList
     if (!source) return []
     const result: InstalledPlugin[] = []
@@ -174,9 +223,41 @@ export function PluginsView({
       }
     }
     return result
-  }, [installedList, pluginList])
+  }, [catalogInstalled, installedList, pluginList])
 
   const allPlugins = useMemo<InstalledPlugin[]>(() => {
+    if (catalog.length > 0 || catalogInstalled.length > 0) {
+      const seen = new Set<string>()
+      const result: InstalledPlugin[] = []
+      const push = (entry: PluginCatalogEntry): void => {
+        if (seen.has(entry.pluginId)) {
+          return
+        }
+        seen.add(entry.pluginId)
+        result.push(catalogEntryToInstalled(entry))
+      }
+      for (const entry of catalogInstalled) {
+        push(entry)
+      }
+      for (const entry of catalog) {
+        if (!entry.installed && entry.installPolicy === 'NOT_AVAILABLE') {
+          continue
+        }
+        push(entry)
+      }
+      return result.sort((a, b) => {
+        const rankDiff = marketplaceRank(a.marketplaceName) - marketplaceRank(b.marketplaceName)
+        if (rankDiff !== 0) {
+          return rankDiff
+        }
+        const appA = a.plugin.name.startsWith('app-') ? 1 : 0
+        const appB = b.plugin.name.startsWith('app-') ? 1 : 0
+        if (appA !== appB) {
+          return appA - appB
+        }
+        return a.plugin.name.localeCompare(b.plugin.name)
+      })
+    }
     if (!pluginList) return []
     const result: InstalledPlugin[] = []
     for (const marketplace of pluginList.marketplaces) {
@@ -189,11 +270,42 @@ export function PluginsView({
       }
     }
     return result
-  }, [pluginList])
+  }, [catalog, catalogInstalled, pluginList])
 
-  const refreshWithNotice = async (message: string): Promise<void> => {
+  const filteredPlugins = useMemo<InstalledPlugin[]>(() => {
+    const term = searchTerm.trim().toLowerCase()
+    return allPlugins.filter((entry) => {
+      if (marketplaceFilter !== 'all' && entry.marketplaceName !== marketplaceFilter) {
+        return false
+      }
+      if (!term) {
+        return true
+      }
+      return (
+        entry.plugin.name.toLowerCase().includes(term) ||
+        entry.marketplaceName.toLowerCase().includes(term) ||
+        (entry.plugin.id || '').toLowerCase().includes(term)
+      )
+    })
+  }, [allPlugins, marketplaceFilter, searchTerm])
+
+  const marketplaces = useMemo<Array<{ name: string; count: number }>>(() => {
+    const counts = new Map<string, number>()
+    for (const entry of allPlugins) {
+      counts.set(entry.marketplaceName, (counts.get(entry.marketplaceName) ?? 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => marketplaceRank(a.name) - marketplaceRank(b.name) || a.name.localeCompare(b.name))
+  }, [allPlugins])
+
+  useEffect(() => {
+    setVisibleCount(80)
+  }, [searchTerm, marketplaceFilter])
+
+  const refreshWithNotice = async (message: string, forceCatalog = false): Promise<void> => {
     setNotice(message)
-    await loadAll()
+    await loadAll(forceCatalog)
   }
 
   const installPlugin = async (entry: { plugin: PluginSummary; marketplaceName: string; marketplacePath: string | null }): Promise<void> => {
@@ -206,7 +318,7 @@ export function PluginsView({
         remoteMarketplaceName: entry.marketplacePath ? null : entry.marketplaceName
       })
       await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh install' }).catch(() => undefined)
-      await refreshWithNotice(`已安装插件「${entry.plugin.name}」`)
+      await refreshWithNotice(`已安装插件「${entry.plugin.name}」`, true)
     } catch (err) {
       setError(errorMessage(err, '插件安装失败'))
     } finally {
@@ -222,7 +334,7 @@ export function PluginsView({
     try {
       await window.ccli.rpc('plugin/uninstall', { pluginId: entry.plugin.id })
       await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh uninstall' }).catch(() => undefined)
-      await refreshWithNotice(`已卸载插件「${entry.plugin.name}」`)
+      await refreshWithNotice(`已卸载插件「${entry.plugin.name}」`, true)
     } catch (err) {
       setError(errorMessage(err, '插件卸载失败'))
     } finally {
@@ -244,28 +356,6 @@ export function PluginsView({
       setError(errorMessage(err, '插件详情加载失败'))
     } finally {
       setDetailLoading(false)
-    }
-  }
-
-  const runSearch = async (): Promise<void> => {
-    const term = searchTerm.trim()
-    if (!term) {
-      setSearchResults(null)
-      return
-    }
-    setSearching(true)
-    setError('')
-    try {
-      const response = await window.ccli.rpc<PluginSearchResponse>('plugin/search', {
-        searchTerm: term,
-        cwds: cwd ? [cwd] : undefined,
-        limit: 50
-      })
-      setSearchResults(Array.isArray(response?.data) ? response.data : [])
-    } catch (err) {
-      setError(errorMessage(err, '插件搜索失败'))
-    } finally {
-      setSearching(false)
     }
   }
 
@@ -340,7 +430,7 @@ export function PluginsView({
       return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
     }
     if (installedPlugins.length === 0) {
-      return <div className="plugin-empty">还没有已安装的插件。去「发现」或「市场」安装一个。</div>
+      return <div className="plugin-empty">还没有已安装的插件。去「插件市场」安装一个。</div>
     }
     return (
       <div className="plugin-list">
@@ -359,7 +449,7 @@ export function PluginsView({
                   ) : null}
                 </div>
                 <div className="plugin-meta">
-                  {entry.marketplaceName} · {sourceLabel(entry.plugin.source)}
+                  {entry.marketplaceName} · {entry.marketplacePath ? '本地市场' : '远程市场'}
                 </div>
               </div>
               <div className="plugin-actions">
@@ -387,38 +477,70 @@ export function PluginsView({
     if (pluginsLoading && !pluginList) {
       return <div className="plugin-loading"><Loader2 size={18} className="spin" /><span>正在加载插件列表…</span></div>
     }
-    const results = searchResults ?? allPlugins
-    const marketplaces = pluginList?.marketplaces ?? []
+    const results = filteredPlugins
+    const visibleResults = results.slice(0, visibleCount)
+    const configuredMarketplaces = pluginList?.marketplaces ?? []
     const loadErrors = pluginList?.marketplaceLoadErrors ?? []
+    const totalCatalog = allPlugins.length
+    const installedCount = Math.max(catalogInstalled.length, installedPlugins.length)
     return (
       <>
+        <div className="plugin-market-summary">
+          <div className="plugin-market-summary-text">
+            <div className="plugin-market-title">OpenAI 插件市场</div>
+            <div className="plugin-market-subtitle">
+              {catalogLoading
+                ? '正在读取远程市场…'
+                : `共 ${totalCatalog.toLocaleString('zh-CN')} 个插件 · 已安装 ${installedCount} 个`}
+            </div>
+          </div>
+          {catalogLoading ? <Loader2 size={16} className="spin" aria-hidden="true" /> : null}
+        </div>
+        {catalogError ? <div className="plugin-warning">{catalogError}</div> : null}
+
         <div className="plugin-search">
           <Search size={15} className="plugin-search-icon" aria-hidden="true" />
           <input
             className="settings-control"
             aria-label="搜索插件"
             value={searchTerm}
-            placeholder="搜索插件名称或描述"
+            placeholder={totalCatalog > 0 ? `搜索 ${totalCatalog.toLocaleString('zh-CN')} 个插件` : '搜索插件'}
             spellCheck={false}
             onChange={(event) => setSearchTerm(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                void runSearch()
-              }
-            }}
           />
-          <button type="button" className="button subtle" onClick={() => void runSearch()} disabled={searching}>
-            {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-            搜索
+        </div>
+
+        <div className="plugin-filter-row" role="tablist" aria-label="按市场筛选">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={marketplaceFilter === 'all'}
+            className={`plugin-filter-chip ${marketplaceFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setMarketplaceFilter('all')}
+          >
+            全部<span>{totalCatalog.toLocaleString('zh-CN')}</span>
           </button>
+          {marketplaces.map((marketplace) => (
+            <button
+              type="button"
+              role="tab"
+              key={marketplace.name}
+              aria-selected={marketplaceFilter === marketplace.name}
+              className={`plugin-filter-chip ${marketplaceFilter === marketplace.name ? 'is-active' : ''}`}
+              onClick={() => setMarketplaceFilter(marketplace.name)}
+            >
+              {marketplace.name}<span>{marketplace.count.toLocaleString('zh-CN')}</span>
+            </button>
+          ))}
         </div>
 
         {results.length === 0 ? (
-          <div className="plugin-empty">{searchResults ? '没有匹配的插件' : '暂无可安装的插件'}</div>
+          <div className="plugin-empty">
+            {catalogLoading ? '正在加载插件市场…' : '没有匹配的插件'}
+          </div>
         ) : (
           <div className="plugin-list">
-            {results.map((entry) => {
+            {visibleResults.map((entry) => {
               const id = entry.plugin.id || entry.plugin.name
               return (
                 <div className="plugin-card" key={`${entry.marketplaceName}:${id}`}>
@@ -426,12 +548,17 @@ export function PluginsView({
                     <div className="plugin-card-title-row">
                       <span className="plugin-name">{entry.plugin.name}</span>
                       {entry.plugin.installed ? <span className="plugin-badge is-enabled">已安装</span> : null}
+                      {entry.marketplaceName === 'openai-bundled' ||
+                      entry.marketplaceName === 'openai-primary-runtime' ? (
+                        <span className="plugin-badge is-official">官方</span>
+                      ) : null}
+                      {entry.plugin.authPolicy === 'ON_INSTALL' ? <span className="plugin-badge">需授权</span> : null}
                       {pluginVersion(entry.plugin) ? (
                         <span className="plugin-version">{pluginVersion(entry.plugin)}</span>
                       ) : null}
                     </div>
                     <div className="plugin-meta">
-                      {entry.marketplaceName} · {sourceLabel(entry.plugin.source)}
+                      {entry.marketplaceName} · {entry.marketplacePath ? '本地市场' : '远程市场'}
                     </div>
                   </div>
                   <div className="plugin-actions">
@@ -455,6 +582,15 @@ export function PluginsView({
             })}
           </div>
         )}
+        {results.length > visibleCount ? (
+          <button
+            type="button"
+            className="button subtle plugin-load-more"
+            onClick={() => setVisibleCount((count) => count + 100)}
+          >
+            加载更多（还有 {(results.length - visibleCount).toLocaleString('zh-CN')} 个）
+          </button>
+        ) : null}
 
         <div className="plugin-sources-section">
           <div className="plugin-sources-heading">市场源</div>
@@ -505,11 +641,20 @@ export function PluginsView({
               ))}
             </div>
           ) : null}
-          {marketplaces.length === 0 ? (
+          <div className="plugin-card plugin-market-remote-card">
+            <div className="plugin-card-main">
+              <div className="plugin-card-title-row">
+                <span className="plugin-name">openai-curated-remote</span>
+                <span className="plugin-badge is-enabled">内置</span>
+              </div>
+              <div className="plugin-meta">OpenAI 官方远程市场 · 无需添加，自动随 Codex 更新</div>
+            </div>
+          </div>
+          {configuredMarketplaces.length === 0 ? (
             <div className="plugin-empty">还没有配置插件市场。</div>
           ) : (
             <div className="plugin-list">
-              {marketplaces.map((marketplace) => (
+              {configuredMarketplaces.map((marketplace) => (
                 <div className="plugin-card" key={marketplace.name}>
                   <div className="plugin-card-main">
                     <div className="plugin-card-title-row">
@@ -768,18 +913,44 @@ export function PluginsView({
         </div>
         <footer className="modal-footer">
           <button type="button" className="button subtle" onClick={() => setDetail(null)}>关闭</button>
-          {detail ? (
-            <button type="button" className="button danger" onClick={() => {
-              const target = installedPlugins.find((entry) => entry.plugin.id === detail.summary.id)
-              if (target) {
-                setDetail(null)
-                void uninstallPlugin(target)
-              }
-            }}>
-              <Trash2 size={14} />
-              卸载插件
-            </button>
-          ) : null}
+          {detail
+            ? (() => {
+                const target = allPlugins.find(
+                  (entry) =>
+                    entry.plugin.id === detail.summary.id ||
+                    (entry.plugin.name === detail.summary.name &&
+                      entry.marketplaceName === detail.marketplaceName)
+                )
+                if (!target) {
+                  return null
+                }
+                return target.plugin.installed ? (
+                  <button
+                    type="button"
+                    className="button danger"
+                    onClick={() => {
+                      setDetail(null)
+                      void uninstallPlugin(target)
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    卸载插件
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => {
+                      setDetail(null)
+                      void installPlugin(target)
+                    }}
+                  >
+                    <Upload size={14} />
+                    安装插件
+                  </button>
+                )
+              })()
+            : null}
         </footer>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -28,6 +29,8 @@ import {
   type ConfigReadResponse,
   type ModelProviderListResponse,
   type ModelProviderSummary,
+  type PluginCatalogEntry,
+  type PluginCatalogResponse,
   type RpcId,
   type ServerRequest
 } from '../shared/protocol'
@@ -103,6 +106,7 @@ let currentProfileId = 'default'
 let serviceStarted = false
 let startPromise: Promise<void> | null = null
 let quitting = false
+let pluginCatalogCache: { at: number; data: PluginCatalogResponse } | null = null
 
 const settingsStore = new SettingsStore(app.getPath('userData'), defaultCwd)
 
@@ -369,6 +373,123 @@ function assertTrusted(event: IpcMainInvokeEvent): void {
   }
 }
 
+function normalizeCatalogEntry(value: unknown): PluginCatalogEntry | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const item = value as Record<string, unknown>
+  const marketplaceName = typeof item.marketplaceName === 'string' ? item.marketplaceName : 'unknown'
+  const name = typeof item.name === 'string' ? item.name : ''
+  const pluginId =
+    typeof item.pluginId === 'string' && item.pluginId
+      ? item.pluginId
+      : name
+        ? `${name}@${marketplaceName}`
+        : ''
+  if (!pluginId) {
+    return null
+  }
+  const source =
+    item.source && typeof item.source === 'object' && !Array.isArray(item.source)
+      ? (item.source as Record<string, unknown>)
+      : null
+  const marketplaceSource =
+    item.marketplaceSource && typeof item.marketplaceSource === 'object' && !Array.isArray(item.marketplaceSource)
+      ? (item.marketplaceSource as Record<string, unknown>)
+      : null
+  const sourceType =
+    typeof source?.source === 'string'
+      ? source.source
+      : typeof source?.type === 'string'
+        ? source.type
+        : 'unknown'
+  const marketplaceSourceValue = marketplaceSource?.source
+  return {
+    pluginId,
+    name: name || pluginId.split('@')[0],
+    marketplaceName,
+    version: typeof item.version === 'string' ? item.version : null,
+    installed: item.installed === true,
+    enabled: item.enabled === true,
+    installPolicy: typeof item.installPolicy === 'string' ? item.installPolicy : 'AVAILABLE',
+    authPolicy: typeof item.authPolicy === 'string' ? item.authPolicy : 'ON_INSTALL',
+    sourceType,
+    sourcePath: typeof source?.path === 'string' ? source.path : null,
+    marketplacePath:
+      marketplaceSource?.sourceType === 'local' && typeof marketplaceSourceValue === 'string'
+        ? marketplaceSourceValue
+        : null
+  }
+}
+
+function normalizePluginCatalog(raw: unknown): PluginCatalogResponse {
+  const root = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const mapList = (value: unknown): PluginCatalogEntry[] => {
+    if (!Array.isArray(value)) {
+      return []
+    }
+    const result: PluginCatalogEntry[] = []
+    for (const item of value) {
+      const entry = normalizeCatalogEntry(item)
+      if (entry) {
+        result.push(entry)
+      }
+    }
+    return result
+  }
+  return {
+    installed: mapList(root.installed),
+    available: mapList(root.available)
+  }
+}
+
+async function loadPluginCatalog(force = false): Promise<PluginCatalogResponse> {
+  if (!force && pluginCatalogCache && Date.now() - pluginCatalogCache.at < 20_000) {
+    return pluginCatalogCache.data
+  }
+  const settings = await settingsStore.load()
+  const resolved = await resolveCodexBinary(settings.codexBinary)
+  if (!resolved) {
+    return { installed: [], available: [], error: '未找到 Codex CLI，无法读取插件市场' }
+  }
+  try {
+    const { stdout } = await execFileAsync(resolved.path, ['plugin', 'list', '--available', '--json'], {
+      cwd: homedir(),
+      env: process.env,
+      timeout: 45_000,
+      maxBuffer: 96 * 1024 * 1024,
+      windowsHide: true
+    })
+    const start = stdout.indexOf('{')
+    if (start < 0) {
+      throw new Error('输出格式无法识别')
+    }
+    const data = normalizePluginCatalog(JSON.parse(stdout.slice(start)))
+    pluginCatalogCache = { at: Date.now(), data }
+    return data
+  } catch (error) {
+    const message = sanitizeDiagnostic(error instanceof Error ? error.message : String(error))
+    return { installed: [], available: [], error: `插件市场加载失败：${message}` }
+  }
+}
+
+function execFileAsync(
+  file: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number; windowsHide: boolean }
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    execFile(file, args, options, (error, stdout, stderr) => {
+      if (error) {
+        const detail = typeof stderr === 'string' && stderr.trim() ? stderr.trim().slice(0, 500) : ''
+        rejectPromise(new Error(detail || error.message))
+        return
+      }
+      resolvePromise({ stdout: String(stdout), stderr: String(stderr) })
+    })
+  })
+}
+
 function registerIpcHandlers(): void {
   const bridge: Pick<
     CcliBridge,
@@ -503,6 +624,10 @@ function registerIpcHandlers(): void {
       throw new Error('不支持的 RPC 方法')
     }
     return bridge.rpc(method, params)
+  })
+  ipcMain.handle('ccli:plugin-catalog', async (event, force: unknown) => {
+    assertTrusted(event)
+    return loadPluginCatalog(force === true)
   })
   ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
     assertTrusted(event)

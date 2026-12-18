@@ -219,6 +219,26 @@ export interface PluginSearchResponse {
   nextCursor: string | null
 }
 
+export interface PluginCatalogEntry {
+  pluginId: string
+  name: string
+  marketplaceName: string
+  version: string | null
+  installed: boolean
+  enabled: boolean
+  installPolicy: string
+  authPolicy: string
+  sourceType: string
+  sourcePath: string | null
+  marketplacePath: string | null
+}
+
+export interface PluginCatalogResponse {
+  installed: PluginCatalogEntry[]
+  available: PluginCatalogEntry[]
+  error?: string
+}
+
 export interface PluginDetail {
   marketplaceName: string
   marketplacePath: string | null
@@ -462,6 +482,7 @@ export interface CcliBridge {
   bootstrap(): Promise<BootstrapData>
   reconnect(): Promise<BootstrapData>
   rpc<T = unknown>(method: AllowedRpcMethod, params?: unknown): Promise<T>
+  listPluginCatalog(force?: boolean): Promise<PluginCatalogResponse>
   respondServerRequest(requestId: RpcId, result: unknown): Promise<void>
   rejectServerRequest(requestId: RpcId, message: string): Promise<void>
   chooseDirectory(defaultPath?: string): Promise<string | null>
