@@ -318,6 +318,18 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       if (forceRefetch !== undefined) clean.forceRefetch = forceRefetch
       return clean
     }
+    case 'plugin/installed': {
+      const cwds = optionalAbsolutePathArray(params.cwds, '工作目录')
+      const installSuggestionPluginNames = optionalStringArray(
+        params.installSuggestionPluginNames,
+        '安装建议插件',
+        100,
+        256
+      )
+      if (cwds) clean.cwds = cwds
+      if (installSuggestionPluginNames) clean.installSuggestionPluginNames = installSuggestionPluginNames
+      return clean
+    }
     case 'plugin/read': {
       clean.pluginName = requiredString(params.pluginName, '插件名', 256)
       const marketplacePath = optionalAbsolutePath(params.marketplacePath, '市场路径')

@@ -97,6 +97,7 @@ export function PluginsView({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [pluginList, setPluginList] = useState<PluginListResponse | null>(null)
+  const [installedList, setInstalledList] = useState<PluginListResponse | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [searchResults, setSearchResults] = useState<PluginSearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -139,11 +140,15 @@ export function PluginsView({
     setLoading(false)
 
     try {
-      const list = await window.ccli.rpc<PluginListResponse>('plugin/list', {
-        cwds,
-        marketplaceKinds: ['local']
-      })
+      const [list, installed] = await Promise.all([
+        window.ccli.rpc<PluginListResponse>('plugin/list', {
+          cwds,
+          marketplaceKinds: ['local']
+        }),
+        window.ccli.rpc<PluginListResponse>('plugin/installed', { cwds })
+      ])
       setPluginList(list)
+      setInstalledList(installed)
     } catch (err) {
       setError(errorMessage(err, '插件列表加载失败'))
     } finally {
@@ -156,9 +161,10 @@ export function PluginsView({
   }, [loadAll])
 
   const installedPlugins = useMemo<InstalledPlugin[]>(() => {
-    if (!pluginList) return []
+    const source = installedList ?? pluginList
+    if (!source) return []
     const result: InstalledPlugin[] = []
-    for (const marketplace of pluginList.marketplaces) {
+    for (const marketplace of source.marketplaces) {
       for (const plugin of marketplace.plugins) {
         if (plugin.installed) {
           result.push({
@@ -170,7 +176,7 @@ export function PluginsView({
       }
     }
     return result
-  }, [pluginList])
+  }, [installedList, pluginList])
 
   const allPlugins = useMemo<InstalledPlugin[]>(() => {
     if (!pluginList) return []
