@@ -42,6 +42,7 @@ export interface UiThreadState {
   preview: string
   cwd: string
   model: string | null
+  modelProvider?: string | null
   reasoningEffort?: string | null
   approvalPolicy?: string
   sandboxMode?: SandboxMode
@@ -167,6 +168,7 @@ export function normalizeThreadResponse(response: ThreadResumeResponse): UiThrea
   const thread = response.thread
   return normalizeThreadSnapshot(thread, {
     model: response.model ?? thread.model ?? null,
+    modelProvider: response.modelProvider ?? thread.modelProvider ?? null,
     reasoningEffort:
       response.reasoningEffort ?? thread.reasoningEffort ?? undefined,
     approvalPolicy: approvalPolicyToMode(response.approvalPolicy),
@@ -177,7 +179,7 @@ export function normalizeThreadResponse(response: ThreadResumeResponse): UiThrea
 
 export function normalizeThreadSnapshot(
   thread: ThreadSnapshot,
-  extras: Partial<Pick<UiThreadState, 'model' | 'reasoningEffort' | 'approvalPolicy' | 'sandboxMode' | 'loaded'>> = {}
+  extras: Partial<Pick<UiThreadState, 'model' | 'modelProvider' | 'reasoningEffort' | 'approvalPolicy' | 'sandboxMode' | 'loaded'>> = {}
 ): UiThreadState {
   const turns = Array.isArray(thread.turns) ? thread.turns.map(normalizeTurn) : []
   const active = [...turns].reverse().find((turn) => turn.status === 'inProgress')
@@ -187,6 +189,7 @@ export function normalizeThreadSnapshot(
     preview: thread.preview ?? '',
     cwd: thread.cwd ?? '',
     model: extras.model ?? thread.model ?? null,
+    modelProvider: extras.modelProvider ?? thread.modelProvider ?? null,
     reasoningEffort: extras.reasoningEffort ?? thread.reasoningEffort ?? null,
     approvalPolicy: extras.approvalPolicy,
     sandboxMode: extras.sandboxMode,
@@ -201,7 +204,12 @@ export function normalizeThreadSnapshot(
   }
 }
 
-export function createEmptyThreadState(id: string, cwd: string, model: string | null = null): UiThreadState {
+export function createEmptyThreadState(
+  id: string,
+  cwd: string,
+  model: string | null = null,
+  modelProvider: string | null = null
+): UiThreadState {
   const now = Date.now()
   return {
     id,
@@ -209,6 +217,7 @@ export function createEmptyThreadState(id: string, cwd: string, model: string | 
     preview: '',
     cwd,
     model,
+    modelProvider,
     updatedAt: now,
     createdAt: now,
     turns: [],

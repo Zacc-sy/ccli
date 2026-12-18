@@ -152,7 +152,7 @@ function CommandApproval({
     <ApprovalFrame
       icon={<Terminal size={18} />}
       title="请求执行命令"
-      subtitle={reason || 'Codex 需要你的批准才能运行该命令'}
+      subtitle={reason || 'ccli 需要你的批准才能运行该命令'}
       footer={
         <>
           {options.length === 0 ? (
@@ -203,7 +203,7 @@ function FileChangeApproval({
     <ApprovalFrame
       icon={<FileDiff size={18} />}
       title="请求修改文件"
-      subtitle={reason || 'Codex 需要你的批准才能写入文件'}
+      subtitle={reason || 'ccli 需要你的批准才能写入文件'}
       footer={
         options.length === 0 ? (
           <DecisionButton label="拒绝" tone="danger" onClick={() => onRespond({ decision: 'decline' })} />
@@ -260,7 +260,7 @@ function PermissionsApproval({
     <ApprovalFrame
       icon={<ShieldCheck size={18} />}
       title="请求额外权限"
-      subtitle={reason || 'Codex 请求授予本次任务之外的权限'}
+      subtitle={reason || 'ccli 请求授予本次任务之外的权限'}
       footer={
         <>
           <DecisionButton
@@ -366,7 +366,7 @@ function UserInputApproval({
   return (
     <ApprovalFrame
       icon={<MessageSquare size={18} />}
-      title="Codex 需要你的输入"
+      title="ccli 需要你的输入"
       subtitle="回答后任务会继续执行"
       footer={
         <>
@@ -642,7 +642,7 @@ function LegacyCommandApproval({
     <ApprovalFrame
       icon={<Terminal size={18} />}
       title="请求执行命令"
-      subtitle={reason || 'Codex 需要你的批准才能运行该命令'}
+      subtitle={reason || 'ccli 需要你的批准才能运行该命令'}
       footer={
         options.map((option) => (
           <DecisionButton
@@ -682,7 +682,7 @@ function LegacyPatchApproval({
     <ApprovalFrame
       icon={<FileDiff size={18} />}
       title="请求应用文件修改"
-      subtitle={reason || 'Codex 需要你的批准才能写入文件'}
+      subtitle={reason || 'ccli 需要你的批准才能写入文件'}
       footer={
         options.map((option) => (
           <DecisionButton

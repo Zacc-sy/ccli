@@ -22,6 +22,30 @@ export interface CodexModel {
   }>
 }
 
+export interface ModelProviderSummary {
+  id: string
+  name: string
+  canEdit: boolean
+  baseUrl: string | null
+  settings: unknown
+}
+
+export interface ModelProviderListResponse {
+  data: ModelProviderSummary[]
+  defaultProviderId: string
+  canChangeDefault: boolean
+}
+
+export interface ConfigReadResponse {
+  config: {
+    model?: string | null
+    model_provider?: string | null
+    [key: string]: unknown
+  }
+  origins?: unknown
+  layers?: unknown
+}
+
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 export type ApprovalPolicy = 'untrusted' | 'on-request' | 'never'
 
@@ -53,6 +77,7 @@ export interface ThreadSnapshot {
   preview?: string
   cwd?: string
   model?: string | null
+  modelProvider?: string | null
   reasoningEffort?: string | null
   updatedAt?: number
   createdAt?: number
@@ -112,6 +137,40 @@ export interface CodexStatus {
 export interface AppSettings {
   codexBinary: string
   lastCwd: string
+  profile: string
+  providerId: string
+  model: string
+  effort: string
+  modelOptions: Record<string, string[]>
+  providerBaseUrl: Record<string, string>
+  projects: string[]
+}
+
+export interface CodexProfileInfo {
+  id: string
+  name: string
+  filePath: string
+  active: boolean
+  model: string | null
+  modelProvider: string | null
+  reasoningEffort: string | null
+  contextWindow: number | null
+  catalogJson: string | null
+  providers: Array<{
+    id: string
+    name: string | null
+    baseUrl: string | null
+    envKey: string | null
+    wireApi: string | null
+  }>
+}
+
+export interface ModelConfigPatch {
+  providerId: string
+  model: string
+  effort: string
+  modelOptions: Record<string, string[]>
+  providerBaseUrl: Record<string, string>
 }
 
 export interface BootstrapData {
@@ -121,6 +180,14 @@ export interface BootstrapData {
   settings: AppSettings
   status: CodexStatus
   models: CodexModel[]
+  providers: ModelProviderSummary[]
+  defaultProviderId: string
+  configModel: string | null
+  configProvider: string | null
+  profileProvider: string | null
+  providerCatalog: Record<string, CodexModel[]>
+  profiles: CodexProfileInfo[]
+  currentProfileId: string
 }
 
 export interface ThreadListResponse {
@@ -137,6 +204,7 @@ export interface TurnStartResponse {
 export interface ThreadResumeResponse {
   thread: ThreadSnapshot
   model?: string | null
+  modelProvider?: string | null
   cwd?: string
   approvalPolicy?: ApprovalPolicy | string | Record<string, unknown>
   sandbox?: unknown
@@ -145,12 +213,15 @@ export interface ThreadResumeResponse {
 
 export type AllowedRpcMethod =
   | 'model/list'
+  | 'modelProvider/list'
+  | 'config/read'
   | 'thread/list'
   | 'thread/start'
   | 'thread/resume'
   | 'thread/read'
   | 'thread/name/set'
   | 'thread/archive'
+  | 'thread/delete'
   | 'turn/start'
   | 'turn/interrupt'
   | 'turn/steer'
@@ -178,12 +249,15 @@ export interface CcliBridge {
 
 export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'model/list',
+  'modelProvider/list',
+  'config/read',
   'thread/list',
   'thread/start',
   'thread/resume',
   'thread/read',
   'thread/name/set',
   'thread/archive',
+  'thread/delete',
   'turn/start',
   'turn/interrupt',
   'turn/steer'

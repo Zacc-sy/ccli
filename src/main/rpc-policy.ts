@@ -159,8 +159,19 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     case 'model/list': {
       const limit = optionalPositiveInteger(params.limit, '模型列表数量', 200)
       const includeHidden = optionalBoolean(params.includeHidden, 'includeHidden')
+      const modelProvider = optionalString(params.modelProvider, '模型提供方', 128)
       if (limit !== undefined) clean.limit = limit
       if (includeHidden !== undefined) clean.includeHidden = includeHidden
+      if (modelProvider) clean.modelProvider = modelProvider
+      return clean
+    }
+    case 'modelProvider/list':
+      return clean
+    case 'config/read': {
+      const includeLayers = optionalBoolean(params.includeLayers, 'includeLayers')
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      if (includeLayers !== undefined) clean.includeLayers = includeLayers
+      if (cwd) clean.cwd = cwd
       return clean
     }
     case 'thread/list': {
@@ -187,10 +198,12 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     case 'thread/start': {
       const cwd = optionalAbsolutePath(params.cwd, '工作目录')
       const model = optionalString(params.model, '模型', 128)
+      const modelProvider = optionalString(params.modelProvider, '模型提供方', 128)
       const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
       const sandbox = optionalSandboxMode(params.sandbox)
       if (cwd) clean.cwd = cwd
       if (model) clean.model = model
+      if (modelProvider) clean.modelProvider = modelProvider
       if (approvalPolicy) clean.approvalPolicy = approvalPolicy
       if (sandbox) clean.sandbox = sandbox
       return clean
@@ -199,11 +212,13 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       const cwd = optionalAbsolutePath(params.cwd, '工作目录')
       const model = optionalString(params.model, '模型', 128)
+      const modelProvider = optionalString(params.modelProvider, '模型提供方', 128)
       const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
       const sandbox = optionalSandboxMode(params.sandbox)
       const excludeTurns = optionalBoolean(params.excludeTurns, 'excludeTurns')
       if (cwd) clean.cwd = cwd
       if (model) clean.model = model
+      if (modelProvider) clean.modelProvider = modelProvider
       if (approvalPolicy) clean.approvalPolicy = approvalPolicy
       if (sandbox) clean.sandbox = sandbox
       if (excludeTurns !== undefined) clean.excludeTurns = excludeTurns
@@ -220,6 +235,10 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       return clean
     }
     case 'thread/archive': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/delete': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       return clean
     }

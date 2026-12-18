@@ -25,11 +25,21 @@ import {
   type CodexModel,
   type CodexNotification,
   type CodexStatus,
+  type ConfigReadResponse,
+  type ModelProviderListResponse,
+  type ModelProviderSummary,
   type RpcId,
   type ServerRequest
 } from '../shared/protocol'
 import { resolveCodexBinary } from './codex-binary'
 import { CodexClient, sanitizeDiagnostic } from './codex-client'
+import {
+  buildProviderCatalog,
+  discoverProfiles,
+  profileArgs,
+  readModelsCache,
+  type CodexProfile
+} from './profiles'
 import { isValidAllowedMethod, validateRpcCall } from './rpc-policy'
 import { SettingsStore } from './settings'
 
@@ -70,7 +80,7 @@ const iconFile = app.isPackaged
   ? join(process.resourcesPath, 'icon.png')
   : resolve(__dirname, '../../build/icon.png')
 
-app.setName('ccli-dsh')
+app.setName('ccli')
 
 const defaultCwd = (() => {
   const cwd = process.cwd()
@@ -81,6 +91,14 @@ let mainWindow: BrowserWindow | null = null
 let client: CodexClient | null = null
 let status: CodexStatus = { state: 'disconnected' }
 let models: CodexModel[] = []
+let openAiModels: CodexModel[] = []
+let providers: ModelProviderSummary[] = []
+let defaultProviderId = 'openai'
+let configModel: string | null = null
+let configProvider: string | null = null
+let profileProvider: string | null = null
+let profiles: CodexProfile[] = []
+let currentProfileId = 'default'
 let serviceStarted = false
 let startPromise: Promise<void> | null = null
 let quitting = false
@@ -138,10 +156,35 @@ function normalizeModels(raw: unknown): CodexModel[] {
   return normalized
 }
 
-function createClient(binaryPath: string, version?: string): CodexClient {
+function normalizeProviders(raw: unknown): ModelProviderSummary[] {
+  if (!Array.isArray(raw)) {
+    return []
+  }
+  const normalized: ModelProviderSummary[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue
+    }
+    const item = entry as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.name !== 'string') {
+      continue
+    }
+    normalized.push({
+      id: item.id,
+      name: item.name,
+      canEdit: item.canEdit === true,
+      baseUrl: typeof item.baseUrl === 'string' ? item.baseUrl : null,
+      settings: item.settings
+    })
+  }
+  return normalized
+}
+
+function createClient(binaryPath: string, version?: string, extraArgs: string[] = []): CodexClient {
   return new CodexClient({
     binaryPath,
     version,
+    extraArgs,
     cwd: homedir(),
     handlers: {
       onStatus: updateStatus,
@@ -181,7 +224,17 @@ async function startCodexService(): Promise<void> {
     try {
       settings = await settingsStore.load()
     } catch {
-      settings = { codexBinary: '', lastCwd: defaultCwd }
+      settings = {
+        codexBinary: '',
+        lastCwd: defaultCwd,
+        profile: 'default',
+        providerId: '',
+        model: '',
+        effort: '',
+        modelOptions: {},
+        providerBaseUrl: {},
+        projects: []
+      }
     }
 
     let resolved: Awaited<ReturnType<typeof resolveCodexBinary>>
@@ -192,6 +245,8 @@ async function startCodexService(): Promise<void> {
     }
     if (!resolved) {
       models = []
+      profiles = []
+      currentProfileId = 'default'
       updateStatus({
         state: 'error',
         error: '未找到可用的 Codex CLI。请先安装 codex，或在设置中选择可执行文件。'
@@ -199,7 +254,17 @@ async function startCodexService(): Promise<void> {
       return
     }
 
-    const nextClient = createClient(resolved.path, resolved.version)
+    profiles = await discoverProfiles()
+    const selectedProfile =
+      profiles.find((profile) => profile.id === settings.profile) ??
+      profiles.find((profile) => profile.id === 'default') ??
+      profiles[0] ??
+      null
+    currentProfileId = selectedProfile?.id ?? 'default'
+    profileProvider = selectedProfile?.modelProvider ?? null
+    const extraArgs = profileArgs(selectedProfile, settings)
+
+    const nextClient = createClient(resolved.path, resolved.version, extraArgs)
     client = nextClient
     try {
       await nextClient.start()
@@ -226,6 +291,30 @@ async function startCodexService(): Promise<void> {
         notification: { method: 'warning', params: { message: '已连接 Codex，但暂时无法读取模型列表。', threadId: null } }
       })
     }
+
+    try {
+      const response = await nextClient.request<ModelProviderListResponse>('modelProvider/list', {})
+      providers = normalizeProviders(response?.data)
+      defaultProviderId = typeof response?.defaultProviderId === 'string' ? response.defaultProviderId : 'openai'
+    } catch {
+      providers = []
+      defaultProviderId = 'openai'
+    }
+
+    openAiModels = await readModelsCache()
+    if (openAiModels.length === 0) {
+      openAiModels = models
+    }
+
+    try {
+      const response = await nextClient.request<ConfigReadResponse>('config/read', { includeLayers: false })
+      const config = response?.config
+      configModel = config && typeof config.model === 'string' ? config.model : null
+      configProvider = config && typeof config.model_provider === 'string' ? config.model_provider : null
+    } catch {
+      configModel = null
+      configProvider = null
+    }
   })().finally(() => {
     startPromise = null
   })
@@ -239,13 +328,22 @@ async function buildBootstrap(): Promise<BootstrapData> {
     await startCodexService()
   }
   const settings = await settingsStore.load()
+  const providerCatalog = buildProviderCatalog(providers, profiles, settings, openAiModels)
   return {
     appVersion: app.getVersion(),
     platform: process.platform,
     defaultCwd,
     settings,
     status: { ...status },
-    models
+    models,
+    providers,
+    defaultProviderId,
+    configModel,
+    configProvider,
+    profileProvider,
+    providerCatalog,
+    profiles,
+    currentProfileId
   }
 }
 
@@ -353,6 +451,13 @@ function registerIpcHandlers(): void {
       const cleanPatch: Partial<AppSettings> = {}
       if ('codexBinary' in patch) cleanPatch.codexBinary = patch.codexBinary
       if ('lastCwd' in patch) cleanPatch.lastCwd = patch.lastCwd
+      if ('profile' in patch) cleanPatch.profile = patch.profile
+      if ('providerId' in patch) cleanPatch.providerId = patch.providerId
+      if ('model' in patch) cleanPatch.model = patch.model
+      if ('effort' in patch) cleanPatch.effort = patch.effort
+      if ('modelOptions' in patch) cleanPatch.modelOptions = patch.modelOptions
+      if ('providerBaseUrl' in patch) cleanPatch.providerBaseUrl = patch.providerBaseUrl
+      if ('projects' in patch) cleanPatch.projects = patch.projects
       return settingsStore.save(cleanPatch)
     },
     openExternal: async (url: string) => {
@@ -490,7 +595,7 @@ function createWindow(): void {
     minWidth: 940,
     minHeight: 640,
     show: false,
-    title: 'ccli-dsh',
+    title: 'ccli',
     backgroundColor: '#f3f7fd',
     icon,
     ...(process.platform === 'darwin'

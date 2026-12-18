@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, type JSX } from 'react'
+import { useEffect, useRef, type JSX } from 'react'
 import {
   AlertCircle,
-  AlertTriangle,
   CheckCircle2,
   Circle,
   Cpu,
@@ -11,22 +10,9 @@ import {
   Loader2,
   RefreshCw
 } from 'lucide-react'
-import type { ApprovalPolicy, CodexModel, CodexStatus, SandboxMode } from '@shared/protocol'
+import type { CodexModel, CodexStatus, ModelProviderSummary } from '@shared/protocol'
 import type { SessionConfig } from '../types'
-import {
-  isApprovalPolicy,
-  isSandboxMode,
-  effortOptionsForModel,
-  normalizeEffortForModel,
-  resolveModel,
-  visibleModels
-} from '../lib/model-config'
-import {
-  formatTokens,
-  isThreadBusy,
-  planStatusLabel,
-  reasoningEffortLabel
-} from '../lib/format'
+import { formatTokens, isThreadBusy, planStatusLabel } from '../lib/format'
 import {
   getActiveTurn,
   getThreadTitle,
@@ -40,22 +26,12 @@ import { MessageItem } from './MessageItem'
 
 const DRAFT_ID = '__draft__'
 
-const SANDBOX_OPTIONS: Array<{ value: SandboxMode; label: string }> = [
-  { value: 'read-only', label: '只读' },
-  { value: 'workspace-write', label: '工作区可写' },
-  { value: 'danger-full-access', label: '完全访问' }
-]
-
-const APPROVAL_OPTIONS: Array<{ value: ApprovalPolicy; label: string }> = [
-  { value: 'untrusted', label: '仅安全命令' },
-  { value: 'on-request', label: '按需询问' },
-  { value: 'never', label: '从不询问' }
-]
-
 interface ChatViewProps {
   threadState: UiThreadState
   config: SessionConfig
   models: CodexModel[]
+  providers: ModelProviderSummary[]
+  providerCatalog: Record<string, CodexModel[]>
   status: CodexStatus
   composerValue: string
   reconnecting: boolean
@@ -65,10 +41,10 @@ interface ChatViewProps {
   onComposerChange: (value: string) => void
   onSend: () => void
   onStop: () => void
-  onPrompt: (text: string) => void
   onReconnect: () => void
   onOpenSettings: () => void
   onConfigChange: (patch: Partial<SessionConfig>) => void
+  onProviderChange: (providerId: string) => void
 }
 
 function planStepTone(status: string): 'done' | 'active' | 'pending' {
@@ -142,7 +118,7 @@ function TurnView({
           <AlertCircle size={16} />
           <div>
             <strong>本轮执行出错</strong>
-            <p>{turn.error.message || 'Codex 返回了未知错误'}</p>
+            <p>{turn.error.message || 'ccli 返回了未知错误'}</p>
             {turn.error.additionalDetails ? <pre>{turn.error.additionalDetails}</pre> : null}
           </div>
         </div>
@@ -151,7 +127,7 @@ function TurnView({
       {active ? (
         <div className="turn-active-indicator" role="status">
           <Loader2 size={14} className="spin" />
-          <span>Codex 正在处理…</span>
+          <span>ccli 正在处理…</span>
         </div>
       ) : null}
 
@@ -169,6 +145,8 @@ export function ChatView({
   threadState,
   config,
   models,
+  providers,
+  providerCatalog,
   status,
   composerValue,
   reconnecting,
@@ -178,10 +156,10 @@ export function ChatView({
   onComposerChange,
   onSend,
   onStop,
-  onPrompt,
   onReconnect,
   onOpenSettings,
-  onConfigChange
+  onConfigChange,
+  onProviderChange
 }: ChatViewProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -191,24 +169,6 @@ export function ChatView({
   const isDraft = threadState.id === DRAFT_ID
   const title = getThreadTitle(threadState)
 
-  const currentModel = useMemo(() => resolveModel(models, config.model), [models, config.model])
-  const modelOptions = useMemo(() => {
-    const visible = visibleModels(models)
-    if (currentModel && !visible.some((model) => model.model === currentModel.model)) {
-      return [...visible, currentModel]
-    }
-    return visible
-  }, [models, currentModel])
-  const effortOptions = useMemo(
-    () => effortOptionsForModel(currentModel, config.effort),
-    [currentModel, config.effort]
-  )
-
-  const modelDisplay = currentModel?.displayName || config.model || '默认模型'
-  const effortDisplay = config.effort ? reasoningEffortLabel(config.effort) : ''
-  const modelLabel = effortDisplay ? `${modelDisplay} · ${effortDisplay}` : modelDisplay
-  const controlsDisabled = switching || submitting || stopping || !connected
-  const hasSelectedModelOption = modelOptions.some((model) => model.model === config.model)
   const hasContent =
     threadState.notices.length > 0 ||
     threadState.turns.some(
@@ -226,9 +186,6 @@ export function ChatView({
   const usageTitle = totalUsage
     ? `输入 ${formatTokens(totalUsage.inputTokens)} · 输出 ${formatTokens(totalUsage.outputTokens)} · 缓存 ${formatTokens(totalUsage.cachedInputTokens)}`
     : 'Token 用量'
-
-  const dangerAccess = config.sandbox === 'danger-full-access'
-  const neverAsk = config.approval === 'never'
 
   const scrollToBottom = (): void => {
     const element = scrollRef.current
@@ -255,143 +212,45 @@ export function ChatView({
     stickToBottomRef.current = distance <= 96
   }
 
-  const handleModelChange = (value: string): void => {
-    const nextModel = resolveModel(models, value || null)
-    onConfigChange({
-      model: value || null,
-      effort: normalizeEffortForModel(nextModel, config.effort)
-    })
-  }
-
   return (
     <main className="chat-view">
-      <header className="chat-header">
-        <div className="chat-header-main">
-          <div className="chat-title-block">
-            <div className="chat-title-line">
-              <h1 className="chat-title" title={title}>{title}</h1>
-              {isDraft ? <span className="draft-pill">草稿</span> : null}
-            </div>
-            <div className="chat-cwd" title={config.cwd || '未选择工作目录'}>
-              <FolderOpen size={13} />
-              <span>{config.cwd || '未选择工作目录'}</span>
-            </div>
+      {hasContent ? (
+        <header className="thread-header">
+          <div className="thread-header-main">
+            <h1 className="thread-title" title={title}>{title}</h1>
+            {isDraft ? <span className="draft-pill">草稿</span> : null}
+            <span className="thread-cwd" title={config.cwd}>
+              <FolderOpen size={12} />
+              <span>{config.cwd}</span>
+            </span>
           </div>
-
-          <div className="chat-header-actions">
+          <div className="thread-header-actions">
             {totalUsage ? (
               <span className="token-chip" title={usageTitle}>
-                <Cpu size={13} />
+                <Cpu size={12} />
                 {formatTokens(totalUsage.totalTokens)}
                 {contextWindow ? ` / ${formatTokens(contextWindow)}` : ''}
               </span>
             ) : null}
             <button
               type="button"
-              className="header-button"
+              className="icon-button"
               onClick={onReconnect}
-              disabled={reconnecting || switching || submitting}
-              title="重新连接 Codex CLI"
+              disabled={reconnecting}
+              title="重新连接 ccli"
+              aria-label="重新连接 ccli"
             >
-              {reconnecting ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-              <span>{reconnecting ? '连接中' : '重连'}</span>
+              {reconnecting ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
             </button>
           </div>
-        </div>
-
-        <div className="config-bar" aria-label="会话配置">
-          <label className="config-control">
-            <span>模型</span>
-            <select
-              aria-label="模型"
-              value={config.model ?? ''}
-              disabled={controlsDisabled}
-              onChange={(event) => handleModelChange(event.target.value)}
-            >
-              {modelOptions.length === 0 && !config.model ? <option value="">默认模型</option> : null}
-              {config.model && !hasSelectedModelOption ? (
-                <option value={config.model}>{config.model}</option>
-              ) : null}
-              {modelOptions.map((model) => (
-                <option key={model.id || model.model} value={model.model}>
-                  {model.displayName || model.model}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="config-control">
-            <span>推理强度</span>
-            <select
-              aria-label="推理强度"
-              value={config.effort}
-              disabled={controlsDisabled || effortOptions.length === 0}
-              onChange={(event) => onConfigChange({ effort: event.target.value })}
-            >
-              {effortOptions.length === 0 ? (
-                <option value={config.effort}>{config.effort ? reasoningEffortLabel(config.effort) : '默认'}</option>
-              ) : (
-                effortOptions.map((option) => (
-                  <option key={option.value} value={option.value} title={option.description}>
-                    {option.label}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-
-          <label className="config-control">
-            <span>沙箱</span>
-            <select
-              aria-label="沙箱模式"
-              value={config.sandbox}
-              disabled={controlsDisabled}
-              onChange={(event) => {
-                if (isSandboxMode(event.target.value)) onConfigChange({ sandbox: event.target.value })
-              }}
-            >
-              {SANDBOX_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="config-control">
-            <span>审批</span>
-            <select
-              aria-label="审批策略"
-              value={config.approval}
-              disabled={controlsDisabled}
-              onChange={(event) => {
-                if (isApprovalPolicy(event.target.value)) onConfigChange({ approval: event.target.value })
-              }}
-            >
-              {APPROVAL_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {dangerAccess || neverAsk ? (
-          <div className="config-warning" role="note">
-            <AlertTriangle size={15} />
-            <span>
-              {dangerAccess && neverAsk
-                ? '完全访问且从不询问：Codex 可在无确认的情况下运行命令并修改文件，请只在可信目录中使用。'
-                : dangerAccess
-                  ? '完全访问：Codex 可读写工作目录之外的文件，请谨慎使用。'
-                  : '从不询问：审批策略为“从不询问”，敏感操作不会弹出确认。'}
-            </span>
-          </div>
-        ) : null}
-      </header>
+        </header>
+      ) : null}
 
       {!connected && hasContent ? (
         <div className="chat-connection-banner" role="alert">
-          <AlertCircle size={16} />
+          <AlertCircle size={15} />
           <div>
-            <strong>{status.state === 'starting' ? '正在连接 Codex…' : 'Codex 连接已断开'}</strong>
+            <strong>{status.state === 'starting' ? '正在连接 ccli…' : 'ccli 连接已断开'}</strong>
             <span>{status.error || '恢复连接后可继续当前会话。'}</span>
           </div>
           <button
@@ -400,7 +259,7 @@ export function ChatView({
             onClick={onReconnect}
             disabled={reconnecting || status.state === 'starting'}
           >
-            {reconnecting ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+            {reconnecting ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
             重新连接
           </button>
         </div>
@@ -420,7 +279,7 @@ export function ChatView({
                   className={`thread-notice notice-${notice.level}`}
                   role={notice.level === 'error' ? 'alert' : 'status'}
                 >
-                  <AlertCircle size={15} />
+                  <AlertCircle size={14} />
                   <span>
                     {notice.message}
                     {notice.willRetry ? '（稍后自动重试）' : ''}
@@ -431,11 +290,8 @@ export function ChatView({
           ) : (
             <EmptyState
               cwd={config.cwd}
-              modelLabel={modelLabel}
               status={status}
-              busy={busy}
               reconnecting={reconnecting}
-              onPrompt={onPrompt}
               onReconnect={onReconnect}
               onOpenSettings={onOpenSettings}
             />
@@ -443,20 +299,23 @@ export function ChatView({
         </div>
       </div>
 
-      <div className="composer-wrap">
-        <Composer
-          value={composerValue}
-          onChange={onComposerChange}
-          onSend={onSend}
-          onStop={onStop}
-          busy={busy}
-          connected={connected}
-          switching={switching}
-          submitting={submitting}
-          stopping={stopping}
-          modelLabel={modelLabel}
-        />
-      </div>
+      <Composer
+        value={composerValue}
+        onChange={onComposerChange}
+        onSend={onSend}
+        onStop={onStop}
+        busy={busy}
+        connected={connected}
+        switching={switching}
+        submitting={submitting}
+        stopping={stopping}
+        config={config}
+        models={models}
+        providers={providers}
+        providerCatalog={providerCatalog}
+        onConfigChange={onConfigChange}
+        onProviderChange={onProviderChange}
+      />
     </main>
   )
 }

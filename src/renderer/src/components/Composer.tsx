@@ -1,5 +1,15 @@
-import { useEffect, useRef, type JSX, type KeyboardEvent } from 'react'
-import { Loader2, Send, Square } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { ArrowUp, Cpu, FolderOpen, Loader2, Square } from 'lucide-react'
+import type { JSX, KeyboardEvent } from 'react'
+import type { CodexModel, ModelProviderSummary } from '@shared/protocol'
+import type { SessionConfig } from '../types'
+import { getBaseName, reasoningEffortLabel } from '../lib/format'
+import {
+  effortOptionsForModel,
+  normalizeEffortForModel,
+  resolveModel,
+  visibleModels
+} from '../lib/model-config'
 
 interface ComposerProps {
   value: string
@@ -11,8 +21,25 @@ interface ComposerProps {
   switching: boolean
   submitting: boolean
   stopping: boolean
-  modelLabel: string
+  config: SessionConfig
+  models: CodexModel[]
+  providers: ModelProviderSummary[]
+  providerCatalog: Record<string, CodexModel[]>
+  onConfigChange: (patch: Partial<SessionConfig>) => void
+  onProviderChange: (providerId: string) => void
 }
+
+const APPROVAL_OPTIONS: Array<{ value: SessionConfig['approval']; label: string }> = [
+  { value: 'untrusted', label: '仅安全命令' },
+  { value: 'on-request', label: '按需询问' },
+  { value: 'never', label: '帮我批准' }
+]
+
+const SANDBOX_OPTIONS: Array<{ value: SessionConfig['sandbox']; label: string }> = [
+  { value: 'read-only', label: '只读' },
+  { value: 'workspace-write', label: '工作区可写' },
+  { value: 'danger-full-access', label: '完全访问' }
+]
 
 export function Composer({
   value,
@@ -24,7 +51,12 @@ export function Composer({
   switching,
   submitting,
   stopping,
-  modelLabel
+  config,
+  models,
+  providers,
+  providerCatalog,
+  onConfigChange,
+  onProviderChange
 }: ComposerProps): JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const composingRef = useRef(false)
@@ -38,32 +70,76 @@ export function Composer({
     textarea.style.overflowY = textarea.scrollHeight > 220 ? 'auto' : 'hidden'
   }, [value])
 
+  const providerId = config.modelProvider ?? 'openai'
+  const provider = providers.find((entry) => entry.id === providerId)
+  const providerName = provider?.name || (providerId === 'openai' ? 'OpenAI' : providerId)
+  const isOpenAi = providerId === 'openai'
+
+  const catalogModels = providerCatalog[providerId] ?? []
+  const modelOptions =
+    isOpenAi && catalogModels.length === 0 ? visibleModels(models) : catalogModels
+  const currentModel =
+    modelOptions.find((entry) => entry.model === config.model) ??
+    resolveModel(modelOptions, config.model)
+  if (currentModel && !modelOptions.some((model) => model.model === currentModel.model)) {
+    modelOptions.push(currentModel)
+  }
+
+  const effortOptions = effortOptionsForModel(currentModel, config.effort)
+  const modelDisplay = currentModel?.displayName || config.model || '未配置模型'
+  const effortDisplay = config.effort ? reasoningEffortLabel(config.effort) : ''
+  const modelLabel = `${providerName} · ${modelDisplay}${effortDisplay ? ` · ${effortDisplay}` : ''}`
+  const folderName = getBaseName(config.cwd) || '未选择目录'
+
   const inputDisabled = switching || submitting || stopping
   const canSend = connected && !inputDisabled && value.trim().length > 0
   const placeholder = switching
     ? '正在载入会话…'
     : !connected
-      ? 'Codex 尚未连接，可先输入内容，连接后再发送…'
+      ? 'ccli 尚未连接，可先输入内容…'
       : busy
-        ? '继续补充要求，Codex 会在当前任务中处理…'
-        : '输入消息，描述你想让 Codex 完成的任务…'
+        ? '继续补充要求，ccli 会在当前任务中处理…'
+        : '随心输入'
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey) return
-    if (
-      event.nativeEvent.isComposing ||
-      composingRef.current ||
-      event.keyCode === 229
-    ) {
-      return
-    }
+    if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) return
     event.preventDefault()
     if (canSend) onSend()
   }
 
+  const handleModelSelect = (nextValue: string): void => {
+    const nextModel = resolveModel(models, nextValue || null)
+    onConfigChange({
+      model: nextValue || null,
+      effort: normalizeEffortForModel(nextModel, config.effort)
+    })
+  }
+
   return (
-    <div className={`composer-shell ${busy ? 'is-busy' : ''}`}>
-      <div className="composer-input-row">
+    <div className="composer-wrap">
+      {(config.sandbox === 'danger-full-access' || config.approval === 'never') ? (
+        <div className="composer-warning" role="note">
+          {config.sandbox === 'danger-full-access' && config.approval === 'never'
+            ? '完全访问且自动批准：ccli 可在无确认的情况下运行命令并修改文件，请只在可信目录中使用。'
+            : config.sandbox === 'danger-full-access'
+              ? '完全访问：ccli 可读写工作目录之外的文件，请谨慎使用。'
+              : '自动批准：敏感操作不会弹出确认。'}
+        </div>
+      ) : null}
+
+      <div className="composer-context">
+        <span className="context-chip" title={config.cwd}>
+          <FolderOpen size={13} />
+          <span>{folderName}</span>
+        </span>
+        <span className="context-chip" title={modelLabel}>
+          <Cpu size={13} />
+          <span>{modelLabel}</span>
+        </span>
+      </div>
+
+      <div className={`composer-shell ${busy ? 'is-busy' : ''}`}>
         <textarea
           ref={textareaRef}
           className="composer-textarea"
@@ -82,42 +158,126 @@ export function Composer({
             composingRef.current = false
           }}
         />
-        <div className="composer-actions">
-          {busy ? (
+
+        <div className="composer-bottom">
+          <div className="composer-tools">
+            <label className="composer-field">
+              <span className="composer-field-label">审批</span>
+              <select
+                aria-label="审批策略"
+                value={config.approval}
+                disabled={inputDisabled}
+                onChange={(event) => {
+                  const next = event.target.value as SessionConfig['approval']
+                  onConfigChange({ approval: next })
+                }}
+              >
+                {APPROVAL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="composer-field">
+              <span className="composer-field-label">沙箱</span>
+              <select
+                aria-label="沙箱模式"
+                value={config.sandbox}
+                disabled={inputDisabled}
+                onChange={(event) => {
+                  const next = event.target.value as SessionConfig['sandbox']
+                  onConfigChange({ sandbox: next })
+                }}
+              >
+                {SANDBOX_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="composer-actions">
+            {busy ? (
+              <button
+                type="button"
+                className="composer-stop-button"
+                onClick={onStop}
+                disabled={!connected || stopping || submitting || switching}
+                aria-label={stopping ? '正在停止任务' : '停止任务'}
+                title={stopping ? '正在停止任务…' : '停止当前任务'}
+              >
+                {stopping ? <Loader2 size={15} className="spin" /> : <Square size={13} fill="currentColor" />}
+              </button>
+            ) : null}
+
+            <div className="composer-model-group">
+            <label className="composer-field composer-provider">
+              <span className="composer-field-label">供应商</span>
+              <select
+                aria-label="模型供应商"
+                value={providerId}
+                disabled={inputDisabled || providers.length === 0}
+                onChange={(event) => onProviderChange(event.target.value)}
+              >
+                {providers.length === 0 ? <option value="openai">OpenAI</option> : null}
+                {providers.map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.name}</option>
+                ))}
+              </select>
+            </label>
+            <span className="composer-field-sep" aria-hidden="true" />
+
+            <label className="composer-field composer-model">
+              <span className="composer-field-label">模型</span>
+              <select
+                aria-label="模型"
+                value={config.model ?? ''}
+                disabled={inputDisabled || modelOptions.length === 0}
+                onChange={(event) => handleModelSelect(event.target.value)}
+              >
+                {modelOptions.length === 0 ? <option value="">未配置模型</option> : null}
+                {modelOptions.map((model) => (
+                  <option key={model.id || model.model} value={model.model}>
+                    {model.displayName || model.model}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="composer-field-sep" aria-hidden="true" />
+
+            <label className="composer-field composer-effort">
+              <span className="composer-field-label">思考强度</span>
+              <select
+                aria-label="思考强度"
+                value={config.effort}
+                disabled={inputDisabled || effortOptions.length === 0}
+                onChange={(event) => onConfigChange({ effort: event.target.value })}
+              >
+                {effortOptions.length === 0 ? (
+                  <option value={config.effort}>{config.effort || '默认'}</option>
+                ) : (
+                  effortOptions.map((option) => (
+                    <option key={option.value} value={option.value} title={'description' in option && typeof option.description === 'string' ? option.description : undefined}>
+                      {option.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            </div>
+
             <button
               type="button"
-              className="composer-stop-button"
-              onClick={onStop}
-              disabled={!connected || stopping || submitting || switching}
-              aria-label={stopping ? '正在停止任务' : '停止任务'}
-              title={stopping ? '正在停止任务…' : '停止当前任务'}
+              className="composer-send-button"
+              onClick={onSend}
+              disabled={!canSend}
+              aria-label={busy ? '发送补充指令' : '发送消息'}
+              title={!connected ? 'ccli 尚未连接' : busy ? '追加到当前任务 (Enter)' : '发送 (Enter)'}
             >
-              {stopping ? <Loader2 size={16} className="spin" /> : <Square size={14} fill="currentColor" />}
+              {submitting ? <Loader2 size={16} className="spin" /> : <ArrowUp size={17} />}
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="composer-send-button"
-            onClick={onSend}
-            disabled={!canSend}
-            aria-label={busy ? '发送补充指令' : '发送消息'}
-            title={!connected ? 'Codex 尚未连接' : busy ? '追加到当前任务 (Enter)' : '发送 (Enter)'}
-          >
-            {submitting ? <Loader2 size={17} className="spin" /> : <Send size={16} />}
-          </button>
+          </div>
         </div>
-      </div>
-      <div className="composer-footer">
-        <div className="composer-hints">
-          <span>
-            <kbd>Enter</kbd> 发送
-          </span>
-          <span>
-            <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行
-          </span>
-          {busy ? <span className="composer-busy-hint">将作为补充指令加入当前任务</span> : null}
-        </div>
-        <span className="composer-model" title={modelLabel}>{modelLabel}</span>
       </div>
     </div>
   )

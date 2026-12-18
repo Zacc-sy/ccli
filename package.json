@@ -40,7 +40,7 @@
   },
   "build": {
     "appId": "com.ccli.dsh",
-    "productName": "ccli-dsh",
+    "productName": "ccli",
     "directories": {
       "output": "release",
       "buildResources": "build"

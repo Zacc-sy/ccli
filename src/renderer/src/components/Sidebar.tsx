@@ -1,24 +1,24 @@
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  FolderGit2,
-  FolderOpen,
+  ChevronRight,
+  Folder,
+  FolderPlus,
   Loader2,
-  MessageSquare,
-  PanelLeftClose,
-  PanelLeftOpen,
+  MoreHorizontal,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Settings,
+  SquarePen,
   X
 } from 'lucide-react'
+import type { JSX } from 'react'
 import type { CodexStatus, ThreadSummary } from '@shared/protocol'
-import {
-  formatRelativeTime,
-  getBaseName,
-  isThreadBusy,
-  truncateMiddle
-} from '../lib/format'
+import { formatRelativeTime, getBaseName, isThreadBusy } from '../lib/format'
 import { getThreadTitle } from '../lib/thread-state'
+
+const PINNED_KEY = 'ccli-dsh.pinnedThreads'
 
 interface SidebarProps {
   collapsed: boolean
@@ -28,17 +28,30 @@ interface SidebarProps {
   status: CodexStatus
   loadingThreadId: string | null
   navigationDisabled: boolean
-  onToggleCollapsed: () => void
+  searchOpen: boolean
+  onToggleSearch: () => void
   onNewThread: () => void
   onSelectThread: (threadId: string) => void
   onChooseCwd: () => void
+  onNewThreadInCwd: (cwd: string) => void
+  onArchiveThread: (threadId: string) => void
+  onDeleteThread: (threadId: string) => void
+  projects: string[]
+  onArchiveProject: (cwd: string) => void
+  onDeleteProject: (cwd: string) => void
   onOpenSettings: () => void
+}
+
+interface ProjectGroup {
+  cwd: string
+  threads: ThreadSummary[]
+  latest: number
 }
 
 function statusLabel(status: CodexStatus): string {
   switch (status.state) {
     case 'connected':
-      return 'Codex 已连接'
+      return 'ccli 已连接'
     case 'starting':
       return '正在连接…'
     case 'disconnected':
@@ -55,6 +68,21 @@ function statusTone(status: CodexStatus): string {
   return 'error'
 }
 
+function normalizeCwd(value: string | null | undefined): string {
+  return (value ?? '').replace(/[\\/]+$/, '')
+}
+
+function readPinnedIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export function Sidebar({
   collapsed,
   threads,
@@ -63,19 +91,42 @@ export function Sidebar({
   status,
   loadingThreadId,
   navigationDisabled,
-  onToggleCollapsed,
+  searchOpen,
+  onToggleSearch,
   onNewThread,
   onSelectThread,
   onChooseCwd,
+  onNewThreadInCwd,
+  onArchiveThread,
+  onDeleteThread,
+  projects,
+  onArchiveProject,
+  onDeleteProject,
   onOpenSettings
 }: SidebarProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const [pinnedIds, setPinnedIds] = useState<string[]>(readPinnedIds)
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null)
+  const currentDir = normalizeCwd(currentCwd)
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
+    () => new Set(currentDir ? [currentDir] : [])
+  )
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    setExpandedProjects((previous) => {
+      if (!currentDir || previous.has(currentDir)) return previous
+      const next = new Set(previous)
+      next.add(currentDir)
+      return next
+    })
+  }, [currentDir])
 
   const uniqueThreads = useMemo(() => {
     const seen = new Set<string>()
@@ -88,6 +139,8 @@ export function Sidebar({
     return result
   }, [threads])
 
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+
   const filteredThreads = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return uniqueThreads
@@ -99,35 +152,209 @@ export function Sidebar({
     })
   }, [query, uniqueThreads])
 
-  const currentFolder = getBaseName(currentCwd) || '未选择目录'
   const connected = status.state === 'connected'
+
+  const pinnedThreads = uniqueThreads.filter((thread) => pinnedSet.has(thread.id))
+
+  const projectGroups = useMemo<ProjectGroup[]>(() => {
+    const map = new Map<string, ProjectGroup>()
+    for (const project of projects) {
+      const cwd = normalizeCwd(project)
+      if (cwd && !map.has(cwd)) {
+        map.set(cwd, { cwd, threads: [], latest: 0 })
+      }
+    }
+    for (const thread of uniqueThreads) {
+      if (pinnedSet.has(thread.id)) continue
+      const cwd = normalizeCwd(thread.cwd)
+      if (!cwd) continue
+      let group = map.get(cwd)
+      if (!group) {
+        group = { cwd, threads: [], latest: 0 }
+        map.set(cwd, group)
+      }
+      group.threads.push(thread)
+      group.latest = Math.max(group.latest, thread.updatedAt ?? 0)
+    }
+    if (currentDir && !map.has(currentDir)) {
+      map.set(currentDir, { cwd: currentDir, threads: [], latest: 0 })
+    }
+    return [...map.values()].sort((a, b) => b.latest - a.latest)
+  }, [uniqueThreads, pinnedSet, currentDir, projects])
+
+  const ungroupedThreads = uniqueThreads.filter(
+    (thread) => !pinnedSet.has(thread.id) && !normalizeCwd(thread.cwd)
+  )
+
+  const togglePin = (threadId: string): void => {
+    setPinnedIds((previous) => {
+      const next = previous.includes(threadId)
+        ? previous.filter((entry) => entry !== threadId)
+        : [threadId, ...previous]
+      try {
+        window.localStorage.setItem(PINNED_KEY, JSON.stringify(next))
+      } catch {
+        // Persistence is best-effort.
+      }
+      return next
+    })
+  }
+
+  const toggleProject = (cwd: string): void => {
+    setExpandedProjects((previous) => {
+      const next = new Set(previous)
+      if (next.has(cwd)) {
+        next.delete(cwd)
+      } else {
+        next.add(cwd)
+      }
+      return next
+    })
+  }
+
+  const renderThread = (thread: ThreadSummary): JSX.Element => {
+    const active = currentThreadId === thread.id
+    const loading = loadingThreadId === thread.id
+    const running = isThreadBusy(thread.status)
+    const pinned = pinnedSet.has(thread.id)
+    const menuOpen = openMenuId === thread.id
+    const title = getThreadTitle(thread)
+    return (
+      <div
+        key={thread.id}
+        className={`thread-item ${active ? 'is-active' : ''} ${menuOpen ? 'is-menu-open' : ''}`}
+        role="listitem"
+      >
+        <button
+          type="button"
+          className="thread-item-main"
+          onClick={() => onSelectThread(thread.id)}
+          disabled={navigationDisabled}
+          aria-current={active ? 'page' : undefined}
+          title={`${title}\n${thread.cwd || ''}`}
+        >
+          <span className="thread-item-title">{title}</span>
+          {loading ? (
+            <Loader2 size={12} className="spin thread-loading-spinner" />
+          ) : (
+            <span className="thread-item-time">{formatRelativeTime(thread.updatedAt, now)}</span>
+          )}
+          <span className={`thread-status-dot ${running ? 'is-running' : ''}`} aria-label={running ? '运行中' : '空闲'} />
+        </button>
+        <span
+          role="button"
+          tabIndex={0}
+          className="thread-pin-button"
+          aria-label={pinned ? '取消置顶' : '置顶会话'}
+          title={pinned ? '取消置顶' : '置顶会话'}
+          onClick={(event) => {
+            event.stopPropagation()
+            togglePin(thread.id)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              event.stopPropagation()
+              togglePin(thread.id)
+            }
+          }}
+        >
+          {pinned ? <PinOff size={12} /> : <Pin size={12} />}
+        </span>
+        <button
+          type="button"
+          className="thread-menu-button"
+          aria-label="会话菜单"
+          title="会话菜单"
+          aria-expanded={menuOpen}
+          onClick={(event) => {
+            event.stopPropagation()
+            setOpenMenuId(menuOpen ? null : thread.id)
+          }}
+        >
+          <MoreHorizontal size={13} />
+        </button>
+        {menuOpen ? (
+          <>
+            <div className="thread-menu-backdrop" onClick={() => setOpenMenuId(null)} />
+            <div className="thread-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  onNewThreadInCwd(thread.cwd || '')
+                  setOpenMenuId(null)
+                }}
+              >
+                在该项目中新建会话
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  togglePin(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                {pinned ? '取消置顶' : '置顶会话'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  onArchiveThread(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                归档会话
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item is-danger"
+                onClick={() => {
+                  onDeleteThread(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                删除会话
+              </button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    )
+  }
 
   if (collapsed) {
     return (
       <aside className="sidebar is-collapsed" aria-label="侧栏">
         <div className="sidebar-rail">
-          <div className="sidebar-brand-rail" title="ccli-dsh">
-            <img src="./icon.png" alt="ccli-dsh" />
+          <div className="sidebar-brand-rail" title="ccli">
+            <img src="./icon.png" alt="ccli" />
           </div>
           <button
             type="button"
             className="rail-button primary"
             onClick={onNewThread}
             disabled={navigationDisabled}
-            title="新会话"
-            aria-label="新会话"
+            title="新聊天"
+            aria-label="新聊天"
           >
-            <Plus size={19} />
+            <SquarePen size={18} />
           </button>
           <button
             type="button"
             className="rail-button"
             onClick={onChooseCwd}
             disabled={navigationDisabled}
-            title={`工作目录：${currentCwd || '未选择'}\n点击切换并开始新会话`}
+            title={`工作目录：${currentCwd || '未选择'}`}
             aria-label="选择工作目录"
           >
-            <FolderOpen size={18} />
+            <Folder size={18} />
           </button>
           <div className="rail-spacer" />
           <button
@@ -142,15 +369,6 @@ export function Sidebar({
           <div className={`rail-status status-${statusTone(status)}`} title={status.error || statusLabel(status)}>
             <span className="connection-dot" aria-hidden="true" />
           </div>
-          <button
-            type="button"
-            className="rail-button"
-            onClick={onToggleCollapsed}
-            title="展开侧栏"
-            aria-label="展开侧栏"
-          >
-            <PanelLeftOpen size={18} />
-          </button>
         </div>
       </aside>
     )
@@ -158,145 +376,220 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label="侧栏">
-      <div className="sidebar-inner">
-        <div className="sidebar-brand-row">
-          <div className="sidebar-brand">
-            <img src="./icon.png" alt="" className="brand-icon" />
-            <div>
-              <div className="brand-name">ccli-dsh</div>
-              <div className="brand-subtitle">Codex CLI 桌面工作台</div>
-            </div>
+      <div className="sidebar-scroll">
+        {searchOpen ? (
+          <div className="sidebar-search">
+            <Search size={15} className="search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索会话或目录"
+              aria-label="搜索会话"
+              spellCheck={false}
+            />
+            {query ? (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => setQuery('')}
+                aria-label="清空搜索"
+                title="清空搜索"
+              >
+                <X size={13} />
+              </button>
+            ) : null}
           </div>
-          <button
-            type="button"
-            className="icon-button sidebar-collapse-button"
-            onClick={onToggleCollapsed}
-            title="收起侧栏"
-            aria-label="收起侧栏"
-          >
-            <PanelLeftClose size={17} />
-          </button>
-        </div>
+        ) : null}
 
         <button
           type="button"
-          className="new-thread-button"
+          className="nav-item nav-item-primary"
           onClick={onNewThread}
           disabled={navigationDisabled}
         >
-          {navigationDisabled ? <Loader2 size={17} className="spin" /> : <Plus size={17} />}
-          <span>新会话</span>
-          <span className="new-thread-shortcut" aria-hidden="true">⌘ N</span>
+          {navigationDisabled ? <Loader2 size={16} className="spin" /> : <SquarePen size={16} />}
+          <span>新聊天</span>
         </button>
 
-        <div className="sidebar-section">
-          <div className="sidebar-section-label">工作目录</div>
-          <button
-            type="button"
-            className="cwd-card"
-            onClick={onChooseCwd}
-            disabled={navigationDisabled}
-            title={`${currentCwd || '未选择工作目录'}\n点击切换目录并开始新会话`}
-          >
-            <span className="cwd-icon">
-              <FolderGit2 size={17} />
-            </span>
-            <span className="cwd-copy">
-              <strong>{currentFolder}</strong>
-              <span>{truncateMiddle(currentCwd || '未选择工作目录', 34)}</span>
-            </span>
-            <span className="cwd-change">更换</span>
-          </button>
-        </div>
-
-        <div className="sidebar-search">
-          <Search size={15} className="search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索会话、内容或目录"
-            aria-label="搜索会话"
-            spellCheck={false}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="search-clear"
-              onClick={() => setQuery('')}
-              aria-label="清空搜索"
-              title="清空搜索"
-            >
-              <X size={13} />
-            </button>
-          ) : null}
-        </div>
-
-        <div className="thread-list-heading">
-          <span>最近会话</span>
-          <span className="thread-count">{query ? `${filteredThreads.length}/${threads.length}` : threads.length}</span>
-        </div>
-
-        <div className="thread-list" role="list">
-          {filteredThreads.length === 0 ? (
-            <div className="thread-list-empty">
-              <MessageSquare size={22} />
-              <span>{query ? '没有匹配的会话' : '还没有会话，开始第一段对话吧'}</span>
+        {query ? (
+          <div className="sidebar-section">
+            <div className="sidebar-section-label">
+              <span>搜索结果</span>
+              <span className="thread-count">{filteredThreads.length}</span>
             </div>
-          ) : (
-            filteredThreads.map((thread) => {
-              const active = currentThreadId === thread.id
-              const loading = loadingThreadId === thread.id
-              const running = isThreadBusy(thread.status)
-              const title = getThreadTitle(thread)
-              return (
-                <button
-                  key={thread.id}
-                  type="button"
-                  role="listitem"
-                  className={`thread-item ${active ? 'is-active' : ''}`}
-                  onClick={() => onSelectThread(thread.id)}
-                  disabled={navigationDisabled}
-                  aria-current={active ? 'page' : undefined}
-                  title={`${title}\n${thread.cwd || ''}`}
-                >
-                  <span className="thread-item-top">
-                    <span className="thread-item-title">{title}</span>
-                    <span className="thread-item-time">{loading ? '载入中' : formatRelativeTime(thread.updatedAt, now)}</span>
-                  </span>
-                  {thread.preview && thread.preview !== title ? (
-                    <span className="thread-item-preview">{thread.preview}</span>
-                  ) : null}
-                  <span className="thread-item-bottom">
-                    <span className={`thread-status-dot ${running ? 'is-running' : ''}`} aria-label={running ? '运行中' : '空闲'} />
-                    <span className="thread-item-cwd">{truncateMiddle(thread.cwd || '无目录', 30)}</span>
-                    {loading ? <Loader2 size={12} className="spin thread-loading-spinner" /> : null}
-                  </span>
-                </button>
-              )
-            })
-          )}
-        </div>
+            <div className="thread-list" role="list">
+              {filteredThreads.length === 0 ? (
+                <div className="thread-list-empty">没有匹配的会话</div>
+              ) : (
+                filteredThreads.map(renderThread)
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="sidebar-section">
+              <div className="sidebar-section-label">
+                <span>置顶</span>
+                <span className="thread-count">{pinnedThreads.length}</span>
+              </div>
+              <div className="thread-list" role="list">
+                {pinnedThreads.length === 0 ? (
+                  <div className="thread-list-empty">点击会话右侧的图钉即可置顶</div>
+                ) : (
+                  pinnedThreads.map(renderThread)
+                )}
+              </div>
+            </div>
 
-        <div className="sidebar-footer">
-          <button
-            type="button"
-            className={`connection-card status-${statusTone(status)}`}
-            onClick={onOpenSettings}
-            title={status.error || statusLabel(status)}
-          >
-            <span className="connection-dot" aria-hidden="true" />
-            <span className="connection-copy">
-              <strong>{statusLabel(status)}</strong>
-              <span>
-                {connected
-                  ? status.version || '本地 app-server'
-                  : status.error || (status.state === 'starting' ? '正在初始化…' : '点击打开连接设置')}
-              </span>
-            </span>
-            <Settings size={15} className="connection-settings-icon" />
-          </button>
-        </div>
+            <div className="sidebar-section">
+              <div className="sidebar-section-label">
+                <span>项目</span>
+                <span className="thread-count">{projectGroups.length}</span>
+              </div>
+              <div className="project-list">
+                {projectGroups.map((group) => {
+                  const expanded = expandedProjects.has(group.cwd)
+                  return (
+                    <div className="project-group" key={group.cwd}>
+                      <div className="project-row-wrap">
+                        <button
+                          type="button"
+                          className={`project-row ${expanded ? 'is-open' : ''}`}
+                          onClick={() => toggleProject(group.cwd)}
+                          onContextMenu={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            setOpenProjectMenu(openProjectMenu === group.cwd ? null : group.cwd)
+                          }}
+                          title={group.cwd}
+                        >
+                          <Folder size={16} />
+                          <span className="project-name">{getBaseName(group.cwd) || group.cwd}</span>
+                          <span className="project-count">{group.threads.length}</span>
+                          <ChevronRight size={14} className="project-chevron" />
+                        </button>
+                        <button
+                          type="button"
+                          className="project-new-button"
+                          onClick={() => onNewThreadInCwd(group.cwd)}
+                          disabled={navigationDisabled}
+                          title="在该项目中新建会话"
+                          aria-label={`在 ${getBaseName(group.cwd) || group.cwd} 中新建会话`}
+                        >
+                          <Plus size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="project-menu-button"
+                          aria-label="项目菜单"
+                          title="项目菜单"
+                          aria-expanded={openProjectMenu === group.cwd}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setOpenProjectMenu(openProjectMenu === group.cwd ? null : group.cwd)
+                          }}
+                        >
+                          <MoreHorizontal size={13} />
+                        </button>
+                        {openProjectMenu === group.cwd ? (
+                          <>
+                            <div className="thread-menu-backdrop" onClick={() => setOpenProjectMenu(null)} />
+                            <div className="thread-menu project-menu" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="thread-menu-item"
+                                onClick={() => {
+                                  onNewThreadInCwd(group.cwd)
+                                  setOpenProjectMenu(null)
+                                }}
+                              >
+                                新建会话
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="thread-menu-item"
+                                onClick={() => {
+                                  onArchiveProject(group.cwd)
+                                  setOpenProjectMenu(null)
+                                }}
+                              >
+                                归档项目会话
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="thread-menu-item is-danger"
+                                onClick={() => {
+                                  onDeleteProject(group.cwd)
+                                  setOpenProjectMenu(null)
+                                }}
+                              >
+                                删除项目
+                              </button>
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
+                      {expanded ? (
+                        <div className="thread-list project-thread-list" role="list">
+                          {group.threads.length === 0 ? (
+                            <div className="thread-list-empty">该项目还没有会话</div>
+                          ) : (
+                            group.threads.map(renderThread)
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })}
+                {projectGroups.length === 0 ? (
+                  <div className="thread-list-empty">还没有项目会话</div>
+                ) : null}
+                <button
+                  type="button"
+                  className="project-add-row"
+                  onClick={onChooseCwd}
+                  disabled={navigationDisabled}
+                >
+                  <FolderPlus size={15} />
+                  <span>新建项目…</span>
+                </button>
+              </div>
+            </div>
+
+            {ungroupedThreads.length > 0 ? (
+              <div className="sidebar-section">
+                <div className="sidebar-section-label">
+                  <span>最近会话</span>
+                  <span className="thread-count">{ungroupedThreads.length}</span>
+                </div>
+                <div className="thread-list" role="list">
+                  {ungroupedThreads.map(renderThread)}
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      <div className="sidebar-bottom">
+        <button
+          type="button"
+          className={`account-row status-${statusTone(status)}`}
+          onClick={onOpenSettings}
+          title={status.error || statusLabel(status)}
+        >
+          <img src="./icon.png" alt="" className="account-avatar" />
+          <span className="account-copy">
+            <strong>{statusLabel(status)}</strong>
+            <span>{connected ? status.version || '本地工作台' : '点击打开设置'}</span>
+          </span>
+          <Settings size={16} className="account-gear" />
+        </button>
       </div>
     </aside>
   )

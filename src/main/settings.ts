@@ -4,6 +4,49 @@ import type { AppSettings } from '../shared/protocol'
 
 type SettingsInput = Partial<Record<keyof AppSettings, unknown>>
 
+function sanitizeStringMap(value: unknown, maxEntries = 64): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: Record<string, string> = {}
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!key || key.length > 128 || Object.keys(result).length >= maxEntries) continue
+    if (typeof raw !== 'string') continue
+    const trimmed = raw.trim()
+    if (!trimmed || trimmed.length > 2048) continue
+    result[key] = trimmed
+  }
+  return result
+}
+
+function sanitizeProjectList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const result: string[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue
+    const trimmed = entry.trim()
+    if (!trimmed || trimmed.length > 4096 || !isAbsolute(trimmed)) continue
+    const resolved = resolve(trimmed)
+    if (!result.includes(resolved)) result.push(resolved)
+    if (result.length >= 100) break
+  }
+  return result
+}
+
+function sanitizeModelOptions(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: Record<string, string[]> = {}
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!key || key.length > 128 || Object.keys(result).length >= 64) continue
+    if (!Array.isArray(raw)) continue
+    const models = raw
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0 && entry.length <= 128)
+      .slice(0, 100)
+    if (models.length > 0) result[key] = models
+  }
+  return result
+}
+
 function sanitizeString(value: unknown, maxLength = 4096): string | null {
   if (typeof value !== 'string') {
     return null
@@ -17,7 +60,24 @@ export function sanitizeSettings(raw: unknown, defaultCwd: string): AppSettings 
   const codexBinary = sanitizeString(input.codexBinary) ?? ''
   const lastCwdRaw = sanitizeString(input.lastCwd)
   const lastCwd = lastCwdRaw && isAbsolute(lastCwdRaw) ? resolve(lastCwdRaw) : resolve(defaultCwd)
-  return { codexBinary, lastCwd }
+  const profile = sanitizeString(input.profile, 128) ?? 'default'
+  const providerId = sanitizeString(input.providerId, 128) ?? ''
+  const model = sanitizeString(input.model, 128) ?? ''
+  const effort = sanitizeString(input.effort, 64) ?? ''
+  const modelOptions = sanitizeModelOptions(input.modelOptions)
+  const providerBaseUrl = sanitizeStringMap(input.providerBaseUrl)
+  const projects = sanitizeProjectList(input.projects)
+  return {
+    codexBinary,
+    lastCwd,
+    profile,
+    providerId,
+    model,
+    effort,
+    modelOptions,
+    providerBaseUrl,
+    projects
+  }
 }
 
 export class SettingsStore {
@@ -37,7 +97,17 @@ export class SettingsStore {
       const content = await readFile(this.filePath, 'utf8')
       return sanitizeSettings(JSON.parse(content), this.defaultCwd)
     } catch {
-      return { codexBinary: '', lastCwd: this.defaultCwd }
+      return {
+        codexBinary: '',
+        lastCwd: this.defaultCwd,
+        profile: 'default',
+        providerId: '',
+        model: '',
+        effort: '',
+        modelOptions: {},
+        providerBaseUrl: {},
+        projects: []
+      }
     }
   }
 
@@ -56,6 +126,37 @@ export class SettingsStore {
         throw new Error('工作目录必须是绝对路径')
       }
       next.lastCwd = resolve(lastCwd)
+    }
+    if (patch.profile !== undefined) {
+      const profile = typeof patch.profile === 'string' ? patch.profile.trim() : ''
+      if (!profile || profile.length > 128 || !/^[A-Za-z0-9._-]+$/.test(profile)) {
+        throw new Error('配置 Profile 名称无效')
+      }
+      next.profile = profile
+    }
+    if (patch.providerId !== undefined) {
+      const providerId = typeof patch.providerId === 'string' ? patch.providerId.trim() : ''
+      if (providerId.length > 128) throw new Error('供应商 ID 无效')
+      next.providerId = providerId
+    }
+    if (patch.model !== undefined) {
+      const model = typeof patch.model === 'string' ? patch.model.trim() : ''
+      if (model.length > 128) throw new Error('模型名称无效')
+      next.model = model
+    }
+    if (patch.effort !== undefined) {
+      const effort = typeof patch.effort === 'string' ? patch.effort.trim() : ''
+      if (effort.length > 64) throw new Error('思考强度无效')
+      next.effort = effort
+    }
+    if (patch.modelOptions !== undefined) {
+      next.modelOptions = sanitizeModelOptions(patch.modelOptions)
+    }
+    if (patch.providerBaseUrl !== undefined) {
+      next.providerBaseUrl = sanitizeStringMap(patch.providerBaseUrl)
+    }
+    if (patch.projects !== undefined) {
+      next.projects = sanitizeProjectList(patch.projects)
     }
 
     await mkdir(this.dataDir, { recursive: true })

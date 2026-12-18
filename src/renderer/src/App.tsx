@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import type {
   AppSettings,
   BootstrapData,
   CodexModel,
   CodexNotification,
+  CodexProfileInfo,
   CodexStatus,
+  ModelConfigPatch,
+  ModelProviderSummary,
   ServerRequest,
   ThreadListResponse,
   ThreadResumeResponse,
@@ -17,9 +21,11 @@ import { ChatView } from './components/ChatView'
 import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
 import type { GlobalNotice, SessionConfig } from './types'
-import { createClientId, errorMessage } from './lib/format'
+import { createClientId, errorMessage, getBaseName } from './lib/format'
 import {
   buildInitialConfig,
+  getDefaultModel,
+  normalizeEffortForModel,
   resolveSessionConfigFromThread
 } from './lib/model-config'
 import {
@@ -38,12 +44,29 @@ const DRAFT_ID = '__draft__'
 const SIDEBAR_KEY = 'ccli-dsh.sidebarCollapsed'
 const THREAD_PAGE_SIZE = 100
 
+function defaultModelForProvider(
+  providerId: string,
+  configModel: string | null,
+  configProvider: string | null,
+  profiles: CodexProfileInfo[]
+): string {
+  if (providerId === configProvider && configModel) return configModel
+  const profile = profiles.find(
+    (entry) => entry.modelProvider === providerId && entry.model
+  )
+  return profile?.model ?? ''
+}
+
 function readSidebarCollapsed(): boolean {
   try {
     return window.localStorage.getItem(SIDEBAR_KEY) === '1'
   } catch {
     return false
   }
+}
+
+function normalizeCwd(value: string | null | undefined): string {
+  return (value ?? '').replace(/[\\/]+$/, '')
 }
 
 function platformLabel(platform: string): string {
@@ -57,6 +80,12 @@ export function App(): JSX.Element {
   const [booted, setBooted] = useState(false)
   const [status, setStatus] = useState<CodexStatus>({ state: 'disconnected' })
   const [models, setModels] = useState<CodexModel[]>([])
+  const [providers, setProviders] = useState<ModelProviderSummary[]>([])
+  const [providerCatalog, setProviderCatalog] = useState<Record<string, CodexModel[]>>({})
+  const [profiles, setProfiles] = useState<CodexProfileInfo[]>([])
+  const [currentProfileId, setCurrentProfileId] = useState('default')
+  const [configModel, setConfigModel] = useState<string | null>(null)
+  const [configProvider, setConfigProvider] = useState<string | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [appVersion, setAppVersion] = useState('')
   const [platform, setPlatform] = useState('')
@@ -69,6 +98,7 @@ export function App(): JSX.Element {
   const [config, setConfig] = useState<SessionConfig>({
     cwd: '',
     model: null,
+    modelProvider: null,
     effort: '',
     sandbox: 'workspace-write',
     approval: 'on-request'
@@ -80,6 +110,7 @@ export function App(): JSX.Element {
   const [stopping, setStopping] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [pendingRequests, setPendingRequests] = useState<ServerRequest[]>([])
   const [toasts, setToasts] = useState<GlobalNotice[]>([])
   const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null)
@@ -99,6 +130,12 @@ export function App(): JSX.Element {
   const applyBootstrap = useCallback((data: BootstrapData): void => {
     setStatus(data.status)
     setModels(data.models)
+    setProviders(Array.isArray(data.providers) ? data.providers : [])
+    setProviderCatalog(data.providerCatalog ?? {})
+    setProfiles(Array.isArray(data.profiles) ? data.profiles : [])
+    setCurrentProfileId(data.currentProfileId || 'default')
+    setConfigModel(data.configModel ?? null)
+    setConfigProvider(data.configProvider ?? null)
     setSettings(data.settings)
     setDefaultCwd(data.defaultCwd)
     setAppVersion(data.appVersion)
@@ -143,10 +180,10 @@ export function App(): JSX.Element {
         const data = await window.ccli.bootstrap()
         if (disposed) return
         applyBootstrap(data)
-        const initialConfig = buildInitialConfig(data)
-        setConfig(initialConfig)
+        const nextConfig = buildInitialConfig(data)
+        setConfig(nextConfig)
         setThreadState(
-          createEmptyThreadState(DRAFT_ID, initialConfig.cwd, initialConfig.model)
+          createEmptyThreadState(DRAFT_ID, nextConfig.cwd, nextConfig.model, nextConfig.modelProvider)
         )
         void refreshThreads()
       } catch (error) {
@@ -193,7 +230,9 @@ export function App(): JSX.Element {
       if (notificationThreadId && notificationThreadId !== threadIdRef.current) {
         if (
           notification.method === 'turn/completed' ||
-          notification.method === 'thread/name/updated'
+          notification.method === 'thread/name/updated' ||
+          notification.method === 'thread/archived' ||
+          notification.method === 'thread/deleted'
         ) {
           scheduleRefreshThreads()
         }
@@ -203,7 +242,9 @@ export function App(): JSX.Element {
       setThreadState((previous) => applyNotification(previous, notification))
       if (
         notification.method === 'turn/completed' ||
-        notification.method === 'thread/name/updated'
+        notification.method === 'thread/name/updated' ||
+        notification.method === 'thread/archived' ||
+        notification.method === 'thread/deleted'
       ) {
         scheduleRefreshThreads()
       }
@@ -241,7 +282,7 @@ export function App(): JSX.Element {
       const text = rawText.trim()
       if (!text) return
       if (status.state !== 'connected') {
-        addToast('Codex 尚未连接，请先连接后再发送。', 'warning')
+        addToast('ccli 尚未连接，请先连接后再发送。', 'warning')
         return
       }
       if (submitting || switching || stopping) return
@@ -290,6 +331,9 @@ export function App(): JSX.Element {
           const started = await window.ccli.rpc<ThreadResumeResponse>('thread/start', {
             cwd: sessionConfig.cwd,
             ...(sessionConfig.model ? { model: sessionConfig.model } : {}),
+            ...(sessionConfig.modelProvider
+              ? { modelProvider: sessionConfig.modelProvider }
+              : {}),
             approvalPolicy: sessionConfig.approval,
             sandbox: sessionConfig.sandbox
           })
@@ -376,9 +420,8 @@ export function App(): JSX.Element {
         threadIdRef.current = threadId
         pendingTurnIdRef.current = null
         setComposerValue('')
-        setConfig((previous) =>
-          resolveSessionConfigFromThread(next, models, previous, defaultCwd)
-        )
+        const nextConfig = resolveSessionConfigFromThread(next, models, config, defaultCwd)
+        setConfig(nextConfig)
         if (next.cwd) {
           void window.ccli
             .saveSettings({ lastCwd: next.cwd })
@@ -399,28 +442,184 @@ export function App(): JSX.Element {
     setCurrentThreadId(null)
     threadIdRef.current = null
     pendingTurnIdRef.current = null
-    setThreadState(createEmptyThreadState(DRAFT_ID, config.cwd, config.model))
+    setThreadState(
+      createEmptyThreadState(DRAFT_ID, config.cwd, config.model, config.modelProvider)
+    )
     setComposerValue('')
-  }, [config.cwd, config.model])
+  }, [config.cwd, config.model, config.modelProvider])
 
   const handleChooseCwd = useCallback(async (): Promise<void> => {
     try {
       const directory = await window.ccli.chooseDirectory(config.cwd)
       if (!directory) return
       setConfig((previous) => ({ ...previous, cwd: directory }))
+      const nextProjects = (settings?.projects ?? []).includes(directory)
+        ? settings?.projects ?? []
+        : [...(settings?.projects ?? []), directory]
       void window.ccli
-        .saveSettings({ lastCwd: directory })
+        .saveSettings({ lastCwd: directory, projects: nextProjects })
         .then(setSettings)
         .catch(() => undefined)
       setCurrentThreadId(null)
       threadIdRef.current = null
       pendingTurnIdRef.current = null
-      setThreadState(createEmptyThreadState(DRAFT_ID, directory, config.model))
+      setThreadState(
+        createEmptyThreadState(DRAFT_ID, directory, config.model, config.modelProvider)
+      )
       setComposerValue('')
     } catch (error) {
       addToast(errorMessage(error), 'error')
     }
-  }, [config.cwd, config.model, addToast])
+  }, [config.cwd, config.model, config.modelProvider, settings, addToast])
+
+  const handleProviderChange = useCallback(
+    (providerId: string): void => {
+      const isOpenAi = providerId === 'openai'
+      const catalogModel = getDefaultModel(providerCatalog[providerId] ?? [])
+      const nextModel = isOpenAi
+        ? catalogModel?.model ?? getDefaultModel(models)?.model ?? null
+        : settings?.model && settings.providerId === providerId
+          ? settings.model
+          : catalogModel?.model ??
+            (defaultModelForProvider(providerId, configModel, configProvider, profiles) || null)
+      const nextEffort = isOpenAi
+        ? normalizeEffortForModel(
+            getDefaultModel(models),
+            getDefaultModel(models)?.defaultReasoningEffort ?? ''
+          )
+        : profiles.find((entry) => entry.modelProvider === providerId)?.reasoningEffort ?? 'high'
+      setConfig((previous) => ({
+        ...previous,
+        modelProvider: providerId,
+        model: nextModel,
+        effort: nextEffort
+      }))
+      setCurrentThreadId(null)
+      threadIdRef.current = null
+      pendingTurnIdRef.current = null
+      setThreadState(createEmptyThreadState(DRAFT_ID, config.cwd, nextModel, providerId))
+      setComposerValue('')
+    },
+    [models, providerCatalog, settings, config.cwd, configModel, configProvider, profiles]
+  )
+
+  const resetToDraft = useCallback(
+    (cwd: string): void => {
+      setConfig((previous) => ({ ...previous, cwd }))
+      setCurrentThreadId(null)
+      threadIdRef.current = null
+      pendingTurnIdRef.current = null
+      setThreadState(createEmptyThreadState(DRAFT_ID, cwd, config.model, config.modelProvider))
+      setComposerValue('')
+    },
+    [config.model, config.modelProvider]
+  )
+
+  const handleNewThreadInCwd = useCallback(
+    (cwd: string): void => {
+      resetToDraft(cwd)
+      void window.ccli
+        .saveSettings({ lastCwd: cwd })
+        .then(setSettings)
+        .catch(() => undefined)
+    },
+    [resetToDraft]
+  )
+
+  const handleArchiveThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      try {
+        await window.ccli.rpc('thread/archive', { threadId })
+        setThreads((previous) => previous.filter((thread) => thread.id !== threadId))
+        if (currentThreadId === threadId) resetToDraft(config.cwd)
+        void refreshThreads()
+        addToast('会话已归档', 'warning')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, config.cwd, refreshThreads, resetToDraft, addToast]
+  )
+
+  const handleDeleteThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      const confirmed = window.confirm('确定删除这个会话？此操作不可恢复。')
+      if (!confirmed) return
+      try {
+        await window.ccli.rpc('thread/delete', { threadId })
+        setThreads((previous) => previous.filter((thread) => thread.id !== threadId))
+        if (currentThreadId === threadId) resetToDraft(config.cwd)
+        void refreshThreads()
+        addToast('会话已删除', 'warning')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, config.cwd, refreshThreads, resetToDraft, addToast]
+  )
+
+  const handleArchiveProject = useCallback(
+    async (cwd: string): Promise<void> => {
+      const target = normalizeCwd(cwd)
+      const projectThreads = threads.filter((thread) => normalizeCwd(thread.cwd) === target)
+      if (projectThreads.length === 0) {
+        addToast('该项目没有会话', 'warning')
+        return
+      }
+      let failed = 0
+      for (const thread of projectThreads) {
+        try {
+          await window.ccli.rpc('thread/archive', { threadId: thread.id })
+        } catch {
+          failed += 1
+        }
+      }
+      setThreads((previous) => previous.filter((thread) => normalizeCwd(thread.cwd) !== target))
+      void refreshThreads()
+      addToast(
+        failed === 0 ? `已归档 ${projectThreads.length} 个会话` : `已归档部分会话（${failed} 个失败）`,
+        failed === 0 ? 'warning' : 'error'
+      )
+    },
+    [threads, refreshThreads, addToast]
+  )
+
+  const handleDeleteProject = useCallback(
+    async (cwd: string): Promise<void> => {
+      const target = normalizeCwd(cwd)
+      const name = getBaseName(cwd) || cwd
+      const confirmed = window.confirm(`删除项目「${name}」及其所有会话？\n不会删除磁盘上的文件。`)
+      if (!confirmed) return
+      const projectThreads = threads.filter((thread) => normalizeCwd(thread.cwd) === target)
+      let failed = 0
+      for (const thread of projectThreads) {
+        try {
+          await window.ccli.rpc('thread/delete', { threadId: thread.id })
+        } catch {
+          failed += 1
+        }
+      }
+      setThreads((previous) => previous.filter((thread) => normalizeCwd(thread.cwd) !== target))
+      const nextProjects = (settings?.projects ?? []).filter(
+        (entry) => normalizeCwd(entry) !== target
+      )
+      try {
+        const nextSettings = await window.ccli.saveSettings({ projects: nextProjects })
+        setSettings(nextSettings)
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+      if (normalizeCwd(config.cwd) === target) {
+        resetToDraft(nextProjects[0] || defaultCwd || config.cwd)
+      }
+      void refreshThreads()
+      addToast(
+        failed === 0 ? `已删除项目「${name}」` : `项目已删除，${failed} 个会话删除失败`,
+        failed === 0 ? 'warning' : 'error'
+      )
+    },
+    [threads, settings, config.cwd, defaultCwd, refreshThreads, resetToDraft, addToast]
+  )
 
   const handleConfigChange = useCallback(
     (patch: Partial<SessionConfig>): void => {
@@ -435,7 +634,7 @@ export function App(): JSX.Element {
     []
   )
 
-  const handleReconnect = useCallback(async (): Promise<void> => {
+  const handleReconnect = useCallback(async (): Promise<BootstrapData | null> => {
     setReconnecting(true)
     try {
       const data = await window.ccli.reconnect()
@@ -452,12 +651,73 @@ export function App(): JSX.Element {
           // Keep the current thread view if the resume after reconnect fails.
         }
       }
+      return data
     } catch (error) {
       addToast(errorMessage(error), 'error')
+      return null
     } finally {
       setReconnecting(false)
     }
   }, [applyBootstrap, refreshThreads, addToast])
+
+  const handleSaveModelConfig = useCallback(
+    async (patch: ModelConfigPatch): Promise<void> => {
+      try {
+        const next = await window.ccli.saveSettings(patch)
+        setSettings(next)
+        setSettingsOpen(false)
+        addToast('模型配置已保存，正在应用…', 'warning')
+        const data = await handleReconnect()
+        if (data) {
+          const nextConfig = buildInitialConfig(data)
+          setConfig(nextConfig)
+          setThreadState(
+            createEmptyThreadState(
+              DRAFT_ID,
+              nextConfig.cwd,
+              nextConfig.model,
+              nextConfig.modelProvider
+            )
+          )
+        }
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [handleReconnect, addToast]
+  )
+
+  const handleProfileChange = useCallback(
+    async (profileId: string): Promise<void> => {
+      if (profileId === currentProfileId) return
+      try {
+        const nextSettings = await window.ccli.saveSettings({ profile: profileId })
+        setSettings(nextSettings)
+        setCurrentProfileId(profileId)
+        setCurrentThreadId(null)
+        threadIdRef.current = null
+        pendingTurnIdRef.current = null
+        setComposerValue('')
+        addToast('已切换配置，正在重启本地连接…', 'warning')
+        const data = await handleReconnect()
+        if (data) {
+          const nextConfig = buildInitialConfig(data)
+          setConfig(nextConfig)
+          setThreadState(
+            createEmptyThreadState(
+              DRAFT_ID,
+              nextConfig.cwd,
+              nextConfig.model,
+              nextConfig.modelProvider
+            )
+          )
+        }
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentProfileId, handleReconnect, addToast]
+  )
 
   const handleChooseExecutable = useCallback(async (): Promise<void> => {
     try {
@@ -465,7 +725,7 @@ export function App(): JSX.Element {
       if (!executable) return
       const next = await window.ccli.saveSettings({ codexBinary: executable })
       setSettings(next)
-      addToast('已更新 Codex CLI 路径，正在重新连接…', 'warning')
+      addToast('已更新 ccli 可执行文件路径，正在重新连接…', 'warning')
       await handleReconnect()
     } catch (error) {
       addToast(errorMessage(error), 'error')
@@ -533,13 +793,58 @@ export function App(): JSX.Element {
     return (
       <div className="app-loading" role="status">
         <span className="app-loading-spinner" aria-hidden="true" />
-        <span>正在连接本地 Codex CLI…</span>
+        <span>正在启动 ccli…</span>
       </div>
     )
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
+      <header className="title-bar">
+        <div className="title-bar-left">
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              className="title-bar-button"
+              onClick={() => {
+                setSidebarCollapsed(false)
+                setSearchOpen(true)
+              }}
+              aria-label="展开侧栏"
+              title="展开侧栏"
+            >
+              <PanelLeftOpen size={17} />
+            </button>
+          ) : (
+            <>
+              <span className="title-bar-brand">ccli</span>
+              <div className="title-bar-actions">
+                <button
+                  type="button"
+                  className={`title-bar-button ${searchOpen ? 'is-active' : ''}`}
+                  onClick={() => setSearchOpen((open) => !open)}
+                  aria-label="搜索会话"
+                  title="搜索会话"
+                >
+                  <Search size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="title-bar-button"
+                  onClick={() => setSidebarCollapsed(true)}
+                  aria-label="收起侧栏"
+                  title="收起侧栏"
+                >
+                  <PanelLeftClose size={17} />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="title-bar-drag" />
+      </header>
+
+      <div className="app-body">
       <Sidebar
         collapsed={sidebarCollapsed}
         threads={threads}
@@ -548,16 +853,25 @@ export function App(): JSX.Element {
         status={status}
         loadingThreadId={loadingThreadId}
         navigationDisabled={navigationDisabled}
-        onToggleCollapsed={() => setSidebarCollapsed((previous) => !previous)}
         onNewThread={handleNewThread}
         onSelectThread={(threadId) => void handleSelectThread(threadId)}
+        searchOpen={searchOpen}
+        onToggleSearch={() => setSearchOpen((open) => !open)}
         onChooseCwd={() => void handleChooseCwd()}
+        onNewThreadInCwd={handleNewThreadInCwd}
+        onArchiveThread={(threadId) => void handleArchiveThread(threadId)}
+        onDeleteThread={(threadId) => void handleDeleteThread(threadId)}
+        projects={settings?.projects ?? []}
+        onArchiveProject={(cwd) => void handleArchiveProject(cwd)}
+        onDeleteProject={(cwd) => void handleDeleteProject(cwd)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <ChatView
         threadState={threadState}
         config={config}
         models={models}
+        providers={providers}
+        providerCatalog={providerCatalog}
         status={status}
         composerValue={composerValue}
         reconnecting={reconnecting}
@@ -567,11 +881,12 @@ export function App(): JSX.Element {
         onComposerChange={setComposerValue}
         onSend={() => void handleSend(composerValue)}
         onStop={() => void handleStop()}
-        onPrompt={(text) => void handleSend(text)}
         onReconnect={() => void handleReconnect()}
         onOpenSettings={() => setSettingsOpen(true)}
         onConfigChange={handleConfigChange}
+        onProviderChange={handleProviderChange}
       />
+      </div>
       {settingsOpen && settings ? (
         <SettingsModal
           settings={settings}
@@ -579,10 +894,19 @@ export function App(): JSX.Element {
           appVersion={appVersion}
           platform={platformLabel(platform)}
           busy={reconnecting}
+          profiles={profiles}
+          currentProfileId={currentProfileId}
+          providers={providers}
+          providerCatalog={providerCatalog}
+          currentProviderId={config.modelProvider ?? ''}
+          currentModel={config.model}
+          currentEffort={config.effort}
           onClose={() => setSettingsOpen(false)}
           onChooseExecutable={() => void handleChooseExecutable()}
           onSaveBinary={handleSaveBinary}
           onReconnect={() => void handleReconnect()}
+          onProfileChange={handleProfileChange}
+          onSaveModelConfig={handleSaveModelConfig}
         />
       ) : null}
       {activeRequest ? (

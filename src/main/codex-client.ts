@@ -56,6 +56,7 @@ export interface CodexClientOptions {
   version?: string
   cwd?: string
   env?: NodeJS.ProcessEnv
+  extraArgs?: string[]
   requestTimeoutMs?: number
   handlers?: CodexClientHandlers
   startupTimeoutMs?: number
@@ -95,6 +96,7 @@ export class CodexClient {
   private readonly version?: string
   private readonly cwd?: string
   private readonly env?: NodeJS.ProcessEnv
+  private readonly extraArgs: string[]
   private readonly requestTimeoutMs: number
   private readonly startupTimeoutMs: number
   private readonly handlers: CodexClientHandlers
@@ -115,6 +117,7 @@ export class CodexClient {
     this.version = options.version
     this.cwd = options.cwd
     this.env = options.env
+    this.extraArgs = options.extraArgs ?? []
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
     this.startupTimeoutMs = options.startupTimeoutMs ?? 20_000
     this.handlers = options.handlers ?? {}
@@ -136,7 +139,7 @@ export class CodexClient {
 
     let child: ChildProcessWithoutNullStreams
     try {
-      child = spawn(this.binaryPath, ['app-server', '--listen', 'stdio://'], {
+      child = spawn(this.binaryPath, ['app-server', '--listen', 'stdio://', ...this.extraArgs], {
         shell: false,
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: this.cwd,

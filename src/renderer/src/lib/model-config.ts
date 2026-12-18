@@ -125,14 +125,34 @@ export function normalizeEffortForModel(
 }
 
 export function buildInitialConfig(data: BootstrapData): SessionConfig {
-  const defaultModel = getDefaultModel(data.models)
+  const provider =
+    data.settings.providerId ||
+    data.profileProvider ||
+    data.configProvider ||
+    data.defaultProviderId ||
+    'openai'
+  const catalog = data.providerCatalog?.[provider] ?? []
+  const catalogModel = getDefaultModel(catalog)
+  const fallbackModel = getDefaultModel(data.models)
+  const isOpenAi = provider === 'openai'
+  const model =
+    data.settings.model ||
+    data.configModel ||
+    catalogModel?.model ||
+    (isOpenAi ? fallbackModel?.model : null) ||
+    null
+  const profileEffort = data.profiles.find(
+    (entry) => entry.modelProvider === provider
+  )?.reasoningEffort
   return {
     cwd: data.settings.lastCwd || data.defaultCwd || '',
-    model: defaultModel?.model ?? null,
-    effort: normalizeEffortForModel(
-      defaultModel,
-      defaultModel?.defaultReasoningEffort ?? ''
-    ),
+    model,
+    modelProvider: provider,
+    effort:
+      data.settings.effort ||
+      (isOpenAi
+        ? normalizeEffortForModel(catalogModel, catalogModel?.defaultReasoningEffort ?? '')
+        : profileEffort ?? catalogModel?.defaultReasoningEffort ?? 'high'),
     sandbox: 'workspace-write',
     approval: 'on-request'
   }
@@ -152,10 +172,12 @@ export function resolveSessionConfigFromThread(
   )
   const resolvedModel = resolveModel(models, modelValue)
   const preferredEffort = thread.reasoningEffort?.trim() || fallback.effort
+  const provider = thread.modelProvider?.trim() || fallback.modelProvider
   return {
     cwd,
     model: modelValue,
-    effort: normalizeEffortForModel(resolvedModel, preferredEffort),
+    modelProvider: provider || null,
+    effort: provider === 'openai' ? normalizeEffortForModel(resolvedModel, preferredEffort) : preferredEffort,
     sandbox: isSandboxMode(thread.sandboxMode) ? thread.sandboxMode : fallback.sandbox,
     approval: isApprovalPolicy(thread.approvalPolicy) ? thread.approvalPolicy : fallback.approval
   }
