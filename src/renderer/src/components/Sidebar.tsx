@@ -18,6 +18,7 @@ import type { JSX } from 'react'
 import type { CodexStatus, ThreadSummary } from '@shared/protocol'
 import { formatRelativeTime, getBaseName, isThreadBusy } from '../lib/format'
 import { getThreadTitle } from '../lib/thread-state'
+import { OverlayScroll } from './OverlayScroll'
 
 const PINNED_KEY = 'ccli-dsh.pinnedThreads'
 
@@ -466,7 +467,7 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label="侧栏">
-      <div className="sidebar-scroll">
+      <OverlayScroll className="sidebar-scroll" contentClassName="sidebar-scroll-content">
         {searchOpen ? (
           <div className="sidebar-search">
             <Search size={15} className="search-icon" aria-hidden="true" />
@@ -682,7 +683,7 @@ export function Sidebar({
             ) : null}
           </>
         )}
-      </div>
+      </OverlayScroll>
 
       <div className="sidebar-bottom">
         <button

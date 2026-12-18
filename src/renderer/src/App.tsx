@@ -21,7 +21,7 @@ import { ChatView } from './components/ChatView'
 import { SettingsModal, type SettingsSection } from './components/SettingsModal'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import { Sidebar } from './components/Sidebar'
-import type { GlobalNotice, SessionConfig } from './types'
+import type { ComposerAttachment, GlobalNotice, SessionConfig } from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
 import {
   buildInitialConfig,
@@ -107,6 +107,7 @@ export function App(): JSX.Element {
     approval: 'on-request'
   })
   const [composerValue, setComposerValue] = useState('')
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -310,10 +311,32 @@ export function App(): JSX.Element {
     return unsubscribe
   }, [handleNotification])
 
+  const addAttachments = useCallback((items: Array<{ name: string; path: string }>): void => {
+    setAttachments((previous) => {
+      const seen = new Set(previous.map((entry) => entry.path))
+      const next = [...previous]
+      for (const item of items) {
+        if (!item.path || seen.has(item.path)) continue
+        seen.add(item.path)
+        next.push({
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: item.name || item.path.split('/').pop() || 'image',
+          path: item.path,
+          kind: 'image'
+        })
+      }
+      return next.slice(0, 10)
+    })
+  }, [])
+
+  const removeAttachment = useCallback((id: string): void => {
+    setAttachments((previous) => previous.filter((entry) => entry.id !== id))
+  }, [])
+
   const handleSend = useCallback(
-    async (rawText: string): Promise<void> => {
+    async (rawText: string, files: ComposerAttachment[] = []): Promise<void> => {
       const text = rawText.trim()
-      if (!text) return
+      if (!text && files.length === 0) return
       if (status.state !== 'connected') {
         addToast('ccli 尚未连接，请先连接后再发送。', 'warning')
         return
@@ -323,15 +346,21 @@ export function App(): JSX.Element {
       const state = threadState
       const sessionConfig = config
       const clientId = createClientId()
-      const input = [{ type: 'text', text, text_elements: [] }]
+      const input: Array<Record<string, unknown>> = []
+      if (text) {
+        input.push({ type: 'text', text, text_elements: [] })
+      }
+      for (const file of files) {
+        input.push({ type: 'localImage', path: file.path })
+      }
       const activeTurn = getActiveTurn(state)
 
-      setComposerValue('')
+      if (text) setComposerValue('')
       setSubmitting(true)
 
       if (activeTurn && state.id !== DRAFT_ID) {
         setThreadState((previous) =>
-          addOptimisticUserMessage(previous, activeTurn.id, text, clientId)
+          addOptimisticUserMessage(previous, activeTurn.id, text, clientId, files)
         )
         try {
           await window.ccli.rpc('turn/steer', {
@@ -340,6 +369,7 @@ export function App(): JSX.Element {
             input,
             clientUserMessageId: clientId
           })
+          setAttachments([])
         } catch (error) {
           setThreadState((previous) =>
             removeOptimisticUserMessage(previous, activeTurn.id, clientId)
@@ -355,7 +385,7 @@ export function App(): JSX.Element {
       const pendingTurnId = `pending:${clientId}`
       pendingTurnIdRef.current = pendingTurnId
       setThreadState((previous) =>
-        addOptimisticUserMessage(previous, pendingTurnId, text, clientId)
+        addOptimisticUserMessage(previous, pendingTurnId, text, clientId, files)
       )
 
       try {
@@ -402,6 +432,7 @@ export function App(): JSX.Element {
           })
         }
         void refreshThreads()
+        setAttachments([])
       } catch (error) {
         pendingTurnIdRef.current = null
         setThreadState((previous) => {
@@ -644,13 +675,20 @@ export function App(): JSX.Element {
         }
       }
       setThreads((previous) => previous.filter((thread) => normalizeCwd(thread.cwd) !== target))
+      if (failed === 0 && settings) {
+        const nextProjects = settings.projects.filter((entry) => normalizeCwd(entry) !== target)
+        if (nextProjects.length !== settings.projects.length) {
+          const nextSettings = await window.ccli.saveSettings({ projects: nextProjects })
+          setSettings(nextSettings)
+        }
+      }
       void refreshThreads()
       addToast(
         failed === 0 ? `已归档 ${projectThreads.length} 个会话` : `已归档部分会话（${failed} 个失败）`,
         failed === 0 ? 'warning' : 'error'
       )
     },
-    [threads, refreshThreads, addToast]
+    [threads, refreshThreads, addToast, settings]
   )
 
   const handleDeleteProject = useCallback(
@@ -845,14 +883,52 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
+      const command = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+      if (command && key === 'n') {
         event.preventDefault()
         handleNewThread()
+        return
+      }
+      if (command && key === 't') {
+        event.preventDefault()
+        handleNewThread()
+        return
+      }
+      if (command && key === 'k') {
+        event.preventDefault()
+        setSearchOpen((open) => !open)
+        return
+      }
+      if (command && key === ',') {
+        event.preventDefault()
+        setSettingsSection('model')
+        setSettingsOpen(true)
+        return
+      }
+      if (command && key === 'b') {
+        event.preventDefault()
+        setSidebarCollapsed((collapsed) => !collapsed)
+        return
+      }
+      if (command && key === 'w' && workspaceOpen) {
+        event.preventDefault()
+        setWorkspaceOpen(false)
+        return
+      }
+      if (event.key === 'Escape') {
+        if (settingsOpen) {
+          setSettingsOpen(false)
+        } else if (workspaceOpen) {
+          setWorkspaceOpen(false)
+        } else {
+          setSearchOpen(false)
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleNewThread])
+  }, [handleNewThread, settingsOpen, workspaceOpen])
 
   const openSettings = useCallback((section: SettingsSection): void => {
     setSettingsSection(section)
@@ -965,12 +1041,15 @@ export function App(): JSX.Element {
         providerCatalog={providerCatalog}
         status={status}
         composerValue={composerValue}
+        attachments={attachments}
         reconnecting={reconnecting}
         switching={switching}
         submitting={submitting}
         stopping={stopping}
         onComposerChange={setComposerValue}
-        onSend={() => void handleSend(composerValue)}
+        onAddAttachments={addAttachments}
+        onRemoveAttachment={removeAttachment}
+        onSend={() => void handleSend(composerValue, attachments)}
         onStop={() => void handleStop()}
         onReconnect={() => void handleReconnect()}
         onOpenSettings={() => openSettings('model')}

@@ -250,6 +250,28 @@ export interface PluginInstallResponse {
   }>
 }
 
+export interface McpServerConfig {
+  name: string
+  enabled: boolean
+  transportType: string
+  command: string | null
+  args: string[]
+  url: string | null
+  env: Record<string, string>
+}
+
+export interface McpServerListResponse {
+  servers: McpServerConfig[]
+}
+
+export interface McpServerAddInput {
+  name: string
+  url?: string
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+}
+
 export interface PluginDetail {
   marketplaceName: string
   marketplacePath: string | null
@@ -447,6 +469,7 @@ export type AllowedRpcMethod =
   | 'model/list'
   | 'modelProvider/list'
   | 'config/read'
+  | 'config/mcpServer/reload'
   | 'thread/list'
   | 'thread/start'
   | 'thread/resume'
@@ -495,11 +518,15 @@ export interface CcliBridge {
   reconnect(): Promise<BootstrapData>
   rpc<T = unknown>(method: AllowedRpcMethod, params?: unknown): Promise<T>
   listPluginCatalog(force?: boolean): Promise<PluginCatalogResponse>
+  listMcpServers(): Promise<McpServerListResponse>
+  addMcpServer(config: McpServerAddInput): Promise<void>
+  removeMcpServer(name: string): Promise<void>
   respondServerRequest(requestId: RpcId, result: unknown): Promise<void>
   rejectServerRequest(requestId: RpcId, message: string): Promise<void>
   chooseDirectory(defaultPath?: string): Promise<string | null>
   chooseExecutable(defaultPath?: string): Promise<string | null>
   chooseFile(filters?: FileFilter[]): Promise<string | null>
+  saveImageData(dataUrl: string, name: string): Promise<{ path: string; name: string }>
   saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openExternal(url: string): Promise<void>
   copyText(text: string): Promise<void>
@@ -510,6 +537,7 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'model/list',
   'modelProvider/list',
   'config/read',
+  'config/mcpServer/reload',
   'thread/list',
   'thread/start',
   'thread/resume',

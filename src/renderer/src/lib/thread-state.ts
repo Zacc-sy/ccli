@@ -427,7 +427,8 @@ export function addOptimisticUserMessage(
   state: UiThreadState,
   turnId: string,
   text: string,
-  clientMessageId: string
+  clientMessageId: string,
+  attachments: Array<{ name: string; path: string }> = []
 ): UiThreadState {
   const ensured = ensureTurn(state.turns, turnId, true)
   const turn = ensured.turns[ensured.index]
@@ -445,7 +446,10 @@ export function addOptimisticUserMessage(
     id: `local:${clientMessageId}`,
     type: 'userMessage',
     clientId: clientMessageId,
-    content: [{ type: 'text', text, text_elements: [] }],
+    content: [
+      ...(text ? [{ type: 'text', text, text_elements: [] }] : []),
+      ...attachments.map((file) => ({ type: 'localImage', path: file.path, name: file.name }))
+    ],
     _local: true,
     _streaming: true
   }

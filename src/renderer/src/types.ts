@@ -14,3 +14,10 @@ export interface GlobalNotice {
   level: 'warning' | 'error'
   message: string
 }
+
+export interface ComposerAttachment {
+  id: string
+  name: string
+  path: string
+  kind: 'image'
+}

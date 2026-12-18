@@ -193,8 +193,30 @@ function normalizeInput(raw: unknown): Array<Record<string, unknown>> {
   let totalBytes = 0
   const inputs: Array<Record<string, unknown>> = []
   for (const entry of raw) {
-    if (!isRecord(entry) || entry.type !== 'text' || typeof entry.text !== 'string') {
+    if (!isRecord(entry)) {
       throw new Error('当前界面只支持文本消息')
+    }
+    if (entry.type === 'localImage') {
+      const path = optionalAbsolutePath(entry.path, '图片路径')
+      if (!path) {
+        throw new Error('图片路径无效')
+      }
+      inputs.push({ type: 'localImage', path })
+      continue
+    }
+    if (entry.type === 'image') {
+      if (typeof entry.url === 'string' && /^https?:\/\//i.test(entry.url)) {
+        inputs.push({ type: 'image', url: entry.url })
+        continue
+      }
+      if (typeof entry.fileId === 'string' && entry.fileId.length > 0) {
+        inputs.push({ type: 'image', fileId: entry.fileId })
+        continue
+      }
+      throw new Error('图片输入无效')
+    }
+    if (entry.type !== 'text' || typeof entry.text !== 'string') {
+      throw new Error('当前界面只支持文本、图片消息')
     }
     const text = entry.text
     if (!text.trim()) {
@@ -391,6 +413,9 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     case 'turn/interrupt': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       clean.turnId = requiredString(params.turnId, 'turnId', 256)
+      return clean
+    }
+    case 'config/mcpServer/reload': {
       return clean
     }
     case 'plugin/list': {

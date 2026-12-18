@@ -7,11 +7,13 @@ import {
   FolderOpen,
   FolderPlus,
   Loader2,
-  Square
+  Paperclip,
+  Square,
+  X
 } from 'lucide-react'
 import type { JSX, KeyboardEvent } from 'react'
 import type { CodexModel, ModelProviderSummary } from '@shared/protocol'
-import type { SessionConfig } from '../types'
+import type { ComposerAttachment, SessionConfig } from '../types'
 import { getBaseName, reasoningEffortLabel } from '../lib/format'
 import {
   effortOptionsForModel,
@@ -19,12 +21,16 @@ import {
   resolveModel,
   visibleModels
 } from '../lib/model-config'
+import { LocalImageThumb } from './LocalImageThumb'
 
 interface ComposerProps {
   value: string
+  attachments: ComposerAttachment[]
   onChange: (value: string) => void
   onSend: () => void
   onStop: () => void
+  onAddAttachments: (items: Array<{ name: string; path: string }>) => void
+  onRemoveAttachment: (id: string) => void
   busy: boolean
   connected: boolean
   switching: boolean
@@ -53,11 +59,23 @@ const SANDBOX_OPTIONS: Array<{ value: SessionConfig['sandbox']; label: string }>
   { value: 'danger-full-access', label: '完全访问' }
 ]
 
+function readAsDataURL(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
 export function Composer({
   value,
+  attachments,
   onChange,
   onSend,
   onStop,
+  onAddAttachments,
+  onRemoveAttachment,
   busy,
   connected,
   switching,
@@ -119,7 +137,8 @@ export function Composer({
   }, [config.cwd, projects])
 
   const inputDisabled = switching || submitting || stopping
-  const canSend = connected && !inputDisabled && value.trim().length > 0
+  const canSend =
+    connected && !inputDisabled && (value.trim().length > 0 || attachments.length > 0)
   const placeholder = switching
     ? '正在载入会话…'
     : !connected
@@ -141,6 +160,30 @@ export function Composer({
       model: nextValue || null,
       effort: normalizeEffortForModel(nextModel, config.effort)
     })
+  }
+
+  const addImageFiles = async (files: FileList | File[]): Promise<void> => {
+    const items: Array<{ name: string; path: string }> = []
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/') || file.size > 20 * 1024 * 1024) continue
+      try {
+        const dataUrl = await readAsDataURL(file)
+        const saved = await window.ccli.saveImageData(dataUrl, file.name || 'image')
+        items.push(saved)
+      } catch {
+        // Skip unreadable or oversized images.
+      }
+    }
+    if (items.length > 0) onAddAttachments(items)
+  }
+
+  const pickImages = async (): Promise<void> => {
+    const path = await window.ccli.chooseFile([
+      { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }
+    ])
+    if (path) {
+      onAddAttachments([{ name: path.split('/').pop() || 'image', path }])
+    }
   }
 
   return (
@@ -212,7 +255,41 @@ export function Composer({
         </span>
       </div>
 
-      <div className={`composer-shell ${busy ? 'is-busy' : ''}`}>
+      <div
+        className={`composer-shell ${busy ? 'is-busy' : ''}`}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files')) {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'copy'
+          }
+        }}
+        onDrop={(event) => {
+          if (event.dataTransfer.files.length === 0) return
+          event.preventDefault()
+          void addImageFiles(event.dataTransfer.files)
+        }}
+      >
+        {attachments.length > 0 ? (
+          <div className="composer-attachments">
+            {attachments.map((attachment) => (
+              <div className="composer-attachment" key={attachment.id} title={attachment.name}>
+                <div className="composer-attachment-thumb">
+                  <LocalImageThumb path={attachment.path} />
+                </div>
+                <span className="composer-attachment-name">{attachment.name}</span>
+                <button
+                  type="button"
+                  className="composer-attachment-remove"
+                  onClick={() => onRemoveAttachment(attachment.id)}
+                  aria-label={`移除 ${attachment.name}`}
+                  title="移除"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <textarea
           ref={textareaRef}
           className="composer-textarea"
@@ -229,6 +306,13 @@ export function Composer({
           }}
           onCompositionEnd={() => {
             composingRef.current = false
+          }}
+          onPaste={(event) => {
+            const files = event.clipboardData?.files
+            if (files && files.length > 0) {
+              event.preventDefault()
+              void addImageFiles(files)
+            }
           }}
         />
 
@@ -270,6 +354,17 @@ export function Composer({
           </div>
 
           <div className="composer-actions">
+            <button
+              type="button"
+              className="composer-attach-button"
+              onClick={() => void pickImages()}
+              disabled={inputDisabled}
+              aria-label="添加图片"
+              title="添加图片（也可直接粘贴或拖拽图片）"
+            >
+              <Paperclip size={15} />
+            </button>
+
             {busy ? (
               <button
                 type="button"

@@ -21,6 +21,7 @@ import type { UiItemState } from '../lib/thread-state'
 import { describeCommandActions, getCommandText } from '../lib/approval-ui'
 import { formatBytes, formatDuration } from '../lib/format'
 import { DiffView } from './DiffView'
+import { LocalImageThumb } from './LocalImageThumb'
 
 type UnknownRecord = Record<string, unknown>
 
@@ -393,15 +394,23 @@ function WebSearchCard({ item }: { item: UiItemState }): JSX.Element {
 function ImageCard({ item }: { item: UiItemState }): JSX.Element {
   if (item.type === 'imageView') {
     const path = asString(item.path)
+    const renderable = /\.(png|jpe?g|gif|webp)$/i.test(path)
     return (
       <ToolShell icon={<ImageIcon size={15} />} title="查看图片" subtitle={path || undefined}>
-        <div className="tool-empty">已查看：{path || '未知路径'}</div>
+        {renderable ? (
+          <div className="tool-image">
+            <LocalImageThumb path={path} />
+          </div>
+        ) : (
+          <div className="tool-empty">已查看：{path || '未知路径'}</div>
+        )}
       </ToolShell>
     )
   }
   const prompt = asString(item.revisedPrompt)
   const savedPath = asString(item.savedPath)
   const failure = prettyJson(item.failure)
+  const renderable = /\.(png|jpe?g|gif|webp)$/i.test(savedPath)
   return (
     <ToolShell
       icon={<ImageIcon size={15} />}
@@ -412,7 +421,16 @@ function ImageCard({ item }: { item: UiItemState }): JSX.Element {
       tone={failure ? 'danger' : 'normal'}
     >
       {prompt ? <div className="tool-note">{prompt}</div> : null}
-      {savedPath ? <div className="tool-empty">已保存到：{savedPath}</div> : null}
+      {savedPath ? (
+        renderable ? (
+          <div className="tool-image">
+            <LocalImageThumb path={savedPath} />
+            <div className="tool-empty">已保存到：{savedPath}</div>
+          </div>
+        ) : (
+          <div className="tool-empty">已保存到：{savedPath}</div>
+        )
+      ) : null}
       {failure ? <div className="tool-error-box"><CircleAlert size={15} /><pre>{failure}</pre></div> : null}
       {!prompt && !savedPath && !failure ? <div className="tool-empty">没有图像明细</div> : null}
     </ToolShell>

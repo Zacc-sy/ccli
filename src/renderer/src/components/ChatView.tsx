@@ -11,7 +11,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 import type { CodexModel, CodexStatus, ModelProviderSummary } from '@shared/protocol'
-import type { SessionConfig } from '../types'
+import type { ComposerAttachment, SessionConfig } from '../types'
 import { formatTokens, isThreadBusy, planStatusLabel } from '../lib/format'
 import {
   getActiveTurn,
@@ -34,11 +34,14 @@ interface ChatViewProps {
   providerCatalog: Record<string, CodexModel[]>
   status: CodexStatus
   composerValue: string
+  attachments: ComposerAttachment[]
   reconnecting: boolean
   switching: boolean
   submitting: boolean
   stopping: boolean
   onComposerChange: (value: string) => void
+  onAddAttachments: (items: Array<{ name: string; path: string }>) => void
+  onRemoveAttachment: (id: string) => void
   onSend: () => void
   onStop: () => void
   onReconnect: () => void
@@ -152,11 +155,14 @@ export function ChatView({
   providerCatalog,
   status,
   composerValue,
+  attachments,
   reconnecting,
   switching,
   submitting,
   stopping,
   onComposerChange,
+  onAddAttachments,
+  onRemoveAttachment,
   onSend,
   onStop,
   onReconnect,
@@ -307,9 +313,12 @@ export function ChatView({
 
       <Composer
         value={composerValue}
+        attachments={attachments}
         onChange={onComposerChange}
         onSend={onSend}
         onStop={onStop}
+        onAddAttachments={onAddAttachments}
+        onRemoveAttachment={onRemoveAttachment}
         busy={busy}
         connected={connected}
         switching={switching}

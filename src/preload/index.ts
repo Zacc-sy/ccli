@@ -6,6 +6,8 @@ import type {
   CcliBridge,
   CodexBridgeEvent,
   FileFilter,
+  McpServerAddInput,
+  McpServerListResponse,
   PluginCatalogResponse,
   RpcId
 } from '../shared/protocol'
@@ -17,6 +19,12 @@ const bridge: CcliBridge = {
     ipcRenderer.invoke('ccli:rpc', method, params) as Promise<T>,
   listPluginCatalog: (force?: boolean) =>
     ipcRenderer.invoke('ccli:plugin-catalog', force === true) as Promise<PluginCatalogResponse>,
+  listMcpServers: () =>
+    ipcRenderer.invoke('ccli:mcp-list') as Promise<McpServerListResponse>,
+  addMcpServer: (config: McpServerAddInput) =>
+    ipcRenderer.invoke('ccli:mcp-add', config) as Promise<void>,
+  removeMcpServer: (name: string) =>
+    ipcRenderer.invoke('ccli:mcp-remove', name) as Promise<void>,
   respondServerRequest: (requestId: RpcId, result: unknown) =>
     ipcRenderer.invoke('ccli:respond-request', requestId, result) as Promise<void>,
   rejectServerRequest: (requestId: RpcId, message: string) =>
@@ -27,6 +35,8 @@ const bridge: CcliBridge = {
     ipcRenderer.invoke('ccli:choose-executable', defaultPath) as Promise<string | null>,
   chooseFile: (filters?: FileFilter[]) =>
     ipcRenderer.invoke('ccli:choose-file', filters) as Promise<string | null>,
+  saveImageData: (dataUrl: string, name: string) =>
+    ipcRenderer.invoke('ccli:save-image-data', dataUrl, name) as Promise<{ path: string; name: string }>,
   saveSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('ccli:save-settings', patch) as Promise<AppSettings>,
   openExternal: (url: string) => ipcRenderer.invoke('ccli:open-external', url) as Promise<void>,

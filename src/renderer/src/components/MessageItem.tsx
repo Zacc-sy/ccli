@@ -12,6 +12,7 @@ import type { UiItemState } from '../lib/thread-state'
 import { textFromUserContent } from '../lib/thread-state'
 import { Markdown } from './Markdown'
 import { ToolCard } from './ToolCards'
+import { LocalImageThumb } from './LocalImageThumb'
 
 function stringParts(value: unknown): string[] {
   if (typeof value === 'string') return value ? [value] : []
@@ -55,15 +56,30 @@ function AgentCopyButton({ text }: { text: string }): JSX.Element {
 }
 
 function UserMessage({ item }: { item: UiItemState }): JSX.Element {
+  const contentParts = Array.isArray(item.content)
+    ? (item.content as Array<Record<string, unknown>>)
+    : []
   const content = Array.isArray(item.content) ? textFromUserContent(item.content) : ''
   const fallback = typeof item.content === 'string' ? item.content : ''
-  const text = content || fallback || '（空消息）'
+  const images = contentParts.filter(
+    (part) => part && part.type === 'localImage' && typeof part.path === 'string'
+  )
+  const text = content || fallback || (images.length === 0 ? '（空消息）' : '')
   const pending = item._local === true && item._streaming === true
   return (
     <div className="message message-user">
       <div className="message-body">
         <div className="user-bubble">
-          <div className="user-message-text">{text}</div>
+          {images.length > 0 ? (
+            <div className="user-attachments">
+              {images.map((image, index) => (
+                <div className="user-attachment" key={`${String(image.path)}-${index}`}>
+                  <LocalImageThumb path={String(image.path)} />
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {text ? <div className="user-message-text">{text}</div> : null}
           {pending ? (
             <div className="message-pending" aria-label="正在发送">
               <Clock3 size={12} />

@@ -21,6 +21,7 @@ import type {
   HooksListEntry,
   HooksListResponse,
   MarketplaceAddResponse,
+  McpServerConfig,
   McpServerStatus,
   McpServerStatusListResponse,
   PluginCatalogEntry,
@@ -141,6 +142,14 @@ export function PluginsView({
   const [skills, setSkills] = useState<SkillsListEntry[]>([])
   const [hooks, setHooks] = useState<HooksListEntry[]>([])
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([])
+  const [mcpConfigs, setMcpConfigs] = useState<McpServerConfig[]>([])
+  const [mcpFormOpen, setMcpFormOpen] = useState(false)
+  const [mcpName, setMcpName] = useState('')
+  const [mcpUrl, setMcpUrl] = useState('')
+  const [mcpCommand, setMcpCommand] = useState('')
+  const [mcpArgs, setMcpArgs] = useState('')
+  const [mcpEnv, setMcpEnv] = useState('')
+  const [mcpBusy, setMcpBusy] = useState(false)
   const [detail, setDetail] = useState<PluginDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -158,9 +167,10 @@ export function PluginsView({
       window.ccli.rpc<McpServerStatusListResponse>('mcpServerStatus/list', {
         detail: 'toolsAndAuthOnly',
         limit: 100
-      })
+      }),
+      window.ccli.listMcpServers()
     ])
-    const [skillsResult, hooksResult, mcpResult] = fastResults
+    const [skillsResult, hooksResult, mcpResult, mcpConfigResult] = fastResults
     if (skillsResult.status === 'fulfilled') {
       setSkills(Array.isArray(skillsResult.value?.data) ? skillsResult.value.data : [])
     }
@@ -169,6 +179,9 @@ export function PluginsView({
     }
     if (mcpResult.status === 'fulfilled') {
       setMcpServers(Array.isArray(mcpResult.value?.data) ? mcpResult.value.data : [])
+    }
+    if (mcpConfigResult.status === 'fulfilled') {
+      setMcpConfigs(Array.isArray(mcpConfigResult.value?.servers) ? mcpConfigResult.value.servers : [])
     }
     const fastFailed = fastResults.find((entry) => entry.status === 'rejected')
     if (fastFailed && fastFailed.status === 'rejected') {
@@ -835,44 +848,211 @@ export function PluginsView({
     )
   }
 
-  const renderMcp = (): JSX.Element => {
-    if (mcpServers.length === 0) {
-      return <div className="plugin-empty">没有 MCP 服务器。</div>
+  const resetMcpForm = (): void => {
+    setMcpName('')
+    setMcpUrl('')
+    setMcpCommand('')
+    setMcpArgs('')
+    setMcpEnv('')
+    setMcpFormOpen(false)
+  }
+
+  const submitMcpAdd = async (): Promise<void> => {
+    const name = mcpName.trim()
+    if (!name) {
+      setError('请填写 MCP 服务器名称')
+      return
     }
+    setMcpBusy(true)
+    try {
+      const env: Record<string, string> = {}
+      for (const line of mcpEnv.split('\n')) {
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith('#')) continue
+        const index = trimmed.indexOf('=')
+        if (index <= 0) continue
+        env[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim()
+      }
+      await window.ccli.addMcpServer({
+        name,
+        url: mcpUrl.trim() || undefined,
+        command: mcpCommand.trim() || undefined,
+        args: mcpArgs.trim() ? mcpArgs.trim().split(/\s+/) : undefined,
+        env: Object.keys(env).length > 0 ? env : undefined
+      })
+      await window.ccli.rpc('config/mcpServer/reload', {}).catch(() => undefined)
+      resetMcpForm()
+      await refreshWithNotice(`已添加 MCP 服务器「${name}」`)
+    } catch (err) {
+      setError(errorMessage(err, 'MCP 服务器添加失败'))
+    } finally {
+      setMcpBusy(false)
+    }
+  }
+
+  const removeMcp = async (name: string): Promise<void> => {
+    const confirmed = window.confirm(`确定移除 MCP 服务器「${name}」？`)
+    if (!confirmed) return
+    setMcpBusy(true)
+    try {
+      await window.ccli.removeMcpServer(name)
+      await window.ccli.rpc('config/mcpServer/reload', {}).catch(() => undefined)
+      await refreshWithNotice(`已移除 MCP 服务器「${name}」`)
+    } catch (err) {
+      setError(errorMessage(err, 'MCP 服务器移除失败'))
+    } finally {
+      setMcpBusy(false)
+    }
+  }
+
+  const renderMcp = (): JSX.Element => {
     return (
-      <div className="plugin-list">
-        {mcpServers.map((server) => {
-          const tools = countTools(server)
-          const resources = Array.isArray(server.resources) ? server.resources.length : 0
-          return (
-            <div className="plugin-card" key={server.name}>
-              <div className="plugin-card-main">
-                <div className="plugin-card-title-row">
-                  <span className="plugin-name">{server.name}</span>
-                  <span className={`plugin-badge ${server.runtimeStatus === 'connected' ? 'is-enabled' : ''}`}>
-                    {server.runtimeStatus || '未知状态'}
-                  </span>
-                  <span className="plugin-version">{tools} 个工具</span>
-                  {resources > 0 ? <span className="plugin-version">{resources} 个资源</span> : null}
-                </div>
-                <div className="plugin-meta">
-                  {server.pluginId ? `插件：${server.pluginId} · ` : ''}
-                  {server.httpOrigin || server.httpUrl || '本地 stdio'}
-                  {server.authStatus ? ` · 认证：${server.authStatus}` : ''}
-                </div>
-                {tools > 0 ? (
-                  <div className="plugin-tool-chips">
-                    {Object.keys(server.tools).slice(0, 12).map((toolName) => (
-                      <span className="plugin-tool-chip" key={toolName}>{toolName}</span>
-                    ))}
-                    {tools > 12 ? <span className="plugin-tool-chip">+{tools - 12}</span> : null}
-                  </div>
-                ) : null}
-              </div>
+      <>
+        <div className="plugin-section-heading">
+          <span>MCP 配置</span>
+          <button
+            type="button"
+            className="button subtle small"
+            onClick={() => setMcpFormOpen((open) => !open)}
+          >
+            {mcpFormOpen ? '取消' : '添加 MCP 服务器'}
+          </button>
+        </div>
+
+        {mcpFormOpen ? (
+          <div className="plugin-mcp-form">
+            <input
+              className="settings-control"
+              aria-label="MCP 名称"
+              value={mcpName}
+              placeholder="名称（例如 context7）"
+              spellCheck={false}
+              onChange={(event) => setMcpName(event.target.value)}
+            />
+            <input
+              className="settings-control"
+              aria-label="MCP URL"
+              value={mcpUrl}
+              placeholder="HTTP URL（Streamable HTTP，可留空）"
+              spellCheck={false}
+              onChange={(event) => setMcpUrl(event.target.value)}
+            />
+            <input
+              className="settings-control"
+              aria-label="MCP 启动命令"
+              value={mcpCommand}
+              placeholder="stdio 启动命令（例如 npx）"
+              spellCheck={false}
+              onChange={(event) => setMcpCommand(event.target.value)}
+            />
+            <input
+              className="settings-control"
+              aria-label="MCP 参数"
+              value={mcpArgs}
+              placeholder="参数（空格分隔，例如 -y @modelcontextprotocol/server-filesystem /tmp）"
+              spellCheck={false}
+              onChange={(event) => setMcpArgs(event.target.value)}
+            />
+            <textarea
+              className="settings-control plugin-mcp-env"
+              aria-label="MCP 环境变量"
+              value={mcpEnv}
+              placeholder={'环境变量（每行一个 KEY=VALUE）'}
+              spellCheck={false}
+              rows={3}
+              onChange={(event) => setMcpEnv(event.target.value)}
+            />
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void submitMcpAdd()}
+                disabled={mcpBusy}
+              >
+                {mcpBusy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+                保存并重载
+              </button>
             </div>
-          )
-        })}
-      </div>
+          </div>
+        ) : null}
+
+        {mcpConfigs.length === 0 ? (
+          <div className="plugin-empty">还没有配置 MCP 服务器。</div>
+        ) : (
+          <div className="plugin-list">
+            {mcpConfigs.map((server) => (
+              <div className="plugin-card" key={server.name}>
+                <div className="plugin-card-main">
+                  <div className="plugin-card-title-row">
+                    <span className="plugin-name">{server.name}</span>
+                    <span className={`plugin-badge ${server.enabled ? 'is-enabled' : ''}`}>
+                      {server.enabled ? '已启用' : '已禁用'}
+                    </span>
+                    <span className="plugin-version">{server.transportType}</span>
+                  </div>
+                  <div className="plugin-meta">
+                    {server.url || (server.command ? [server.command, ...server.args].join(' ') : '未配置命令')}
+                  </div>
+                  {Object.keys(server.env).length > 0 ? (
+                    <div className="plugin-meta">环境变量：{Object.keys(server.env).join('、')}</div>
+                  ) : null}
+                </div>
+                <div className="plugin-actions">
+                  <button
+                    type="button"
+                    className="button danger small"
+                    onClick={() => void removeMcp(server.name)}
+                    disabled={mcpBusy}
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="plugin-section-heading">
+          <span>运行状态</span>
+        </div>
+        {mcpServers.length === 0 ? (
+          <div className="plugin-empty">没有 MCP 运行状态。</div>
+        ) : (
+          <div className="plugin-list">
+            {mcpServers.map((server) => {
+              const tools = countTools(server)
+              const resources = Array.isArray(server.resources) ? server.resources.length : 0
+              return (
+                <div className="plugin-card" key={`status-${server.name}`}>
+                  <div className="plugin-card-main">
+                    <div className="plugin-card-title-row">
+                      <span className="plugin-name">{server.name}</span>
+                      <span className={`plugin-badge ${server.runtimeStatus === 'connected' ? 'is-enabled' : ''}`}>
+                        {server.runtimeStatus || '未知状态'}
+                      </span>
+                      <span className="plugin-version">{tools} 个工具</span>
+                      {resources > 0 ? <span className="plugin-version">{resources} 个资源</span> : null}
+                    </div>
+                    <div className="plugin-meta">
+                      {server.pluginId ? `插件：${server.pluginId} · ` : ''}
+                      {server.httpOrigin || server.httpUrl || '本地 stdio'}
+                      {server.authStatus ? ` · 认证：${server.authStatus}` : ''}
+                    </div>
+                    {tools > 0 ? (
+                      <div className="plugin-tool-chips">
+                        {Object.keys(server.tools).slice(0, 12).map((toolName) => (
+                          <span className="plugin-tool-chip" key={toolName}>{toolName}</span>
+                        ))}
+                        {tools > 12 ? <span className="plugin-tool-chip">+{tools - 12}</span> : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </>
     )
   }
 

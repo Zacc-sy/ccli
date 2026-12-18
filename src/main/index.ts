@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -502,6 +504,108 @@ function execFileAsync(
   })
 }
 
+async function runCodexCli(args: string[], timeoutMs = 20_000): Promise<string> {
+  const settings = await settingsStore.load()
+  const resolved = await resolveCodexBinary(settings.codexBinary)
+  if (!resolved) {
+    throw new Error('未找到 Codex CLI')
+  }
+  const { stdout } = await execFileAsync(resolved.path, args, {
+    cwd: homedir(),
+    env: process.env,
+    timeout: timeoutMs,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true
+  })
+  return stdout
+}
+
+async function loadMcpServers(): Promise<{ servers: Array<Record<string, unknown>> }> {
+  const stdout = await runCodexCli(['mcp', 'list', '--json'])
+  const start = stdout.indexOf('[')
+  const parsed = JSON.parse(start >= 0 ? stdout.slice(start) : stdout) as unknown
+  if (!Array.isArray(parsed)) {
+    return { servers: [] }
+  }
+  const servers: Array<Record<string, unknown>> = []
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const item = entry as Record<string, unknown>
+    const name = typeof item.name === 'string' ? item.name : ''
+    if (!name) continue
+    const transport =
+      item.transport && typeof item.transport === 'object' && !Array.isArray(item.transport)
+        ? (item.transport as Record<string, unknown>)
+        : {}
+    const rawEnv =
+      transport.env && typeof transport.env === 'object' && !Array.isArray(transport.env)
+        ? (transport.env as Record<string, unknown>)
+        : {}
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(rawEnv)) {
+      if (typeof value === 'string') env[key] = value
+    }
+    servers.push({
+      name,
+      enabled: item.enabled !== false,
+      transportType: typeof transport.type === 'string' ? transport.type : 'unknown',
+      command: typeof transport.command === 'string' ? transport.command : null,
+      args: Array.isArray(transport.args)
+        ? transport.args.filter((arg): arg is string => typeof arg === 'string')
+        : [],
+      url: typeof transport.url === 'string' ? transport.url : null,
+      env
+    })
+  }
+  return { servers }
+}
+
+async function addMcpServer(raw: unknown): Promise<void> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('MCP 配置无效')
+  }
+  const config = raw as Record<string, unknown>
+  const name = typeof config.name === 'string' ? config.name.trim() : ''
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) {
+    throw new Error('MCP 名称仅支持字母、数字、下划线、点和连字符')
+  }
+  const url = typeof config.url === 'string' ? config.url.trim() : ''
+  const command = typeof config.command === 'string' ? config.command.trim() : ''
+  if (!url && !command) {
+    throw new Error('请填写 HTTP URL 或启动命令')
+  }
+  if (url && !/^https?:\/\//i.test(url)) {
+    throw new Error('MCP URL 必须以 http:// 或 https:// 开头')
+  }
+  const args = Array.isArray(config.args)
+    ? config.args.filter((arg): arg is string => typeof arg === 'string')
+    : []
+  const env: Record<string, string> = {}
+  if (config.env && typeof config.env === 'object' && !Array.isArray(config.env)) {
+    for (const [key, value] of Object.entries(config.env as Record<string, unknown>)) {
+      if (key && typeof value === 'string') env[key] = value
+    }
+  }
+  const cliArgs = ['mcp', 'add', name]
+  for (const [key, value] of Object.entries(env)) {
+    cliArgs.push('--env', `${key}=${value}`)
+  }
+  if (url) {
+    cliArgs.push('--url', url)
+  } else {
+    cliArgs.push('--', command, ...args)
+  }
+  await runCodexCli(cliArgs, 30_000)
+}
+
+async function removeMcpServer(rawName: unknown): Promise<void> {
+  const name = typeof rawName === 'string' ? rawName.trim() : ''
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) {
+    throw new Error('MCP 名称无效')
+  }
+  await runCodexCli(['mcp', 'remove', name], 30_000)
+}
+
 function registerIpcHandlers(): void {
   const bridge: Pick<
     CcliBridge,
@@ -641,6 +745,18 @@ function registerIpcHandlers(): void {
     assertTrusted(event)
     return loadPluginCatalog(force === true)
   })
+  ipcMain.handle('ccli:mcp-list', async (event) => {
+    assertTrusted(event)
+    return loadMcpServers()
+  })
+  ipcMain.handle('ccli:mcp-add', async (event, config: unknown) => {
+    assertTrusted(event)
+    await addMcpServer(config)
+  })
+  ipcMain.handle('ccli:mcp-remove', async (event, name: unknown) => {
+    assertTrusted(event)
+    await removeMcpServer(name)
+  })
   ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
     assertTrusted(event)
     if (typeof requestId !== 'string' && typeof requestId !== 'number') {
@@ -691,6 +807,27 @@ function registerIpcHandlers(): void {
       ? await dialog.showOpenDialog(mainWindow, options)
       : await dialog.showOpenDialog(options)
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+  })
+  ipcMain.handle('ccli:save-image-data', async (event, dataUrl: unknown, name: unknown) => {
+    assertTrusted(event)
+    if (typeof dataUrl !== 'string' || typeof name !== 'string') {
+      throw new Error('图片数据无效')
+    }
+    const match = dataUrl.match(/^data:image\/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=]+)$/)
+    if (!match) {
+      throw new Error('仅支持 PNG / JPEG / GIF / WebP 图片')
+    }
+    const bytes = Buffer.from(match[2], 'base64')
+    if (bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
+      throw new Error('图片大小无效（上限 20 MB）')
+    }
+    const dir = join(app.getPath('temp'), 'ccli-attachments')
+    await mkdir(dir, { recursive: true })
+    const base = (name.replace(/\.(png|jpe?g|gif|webp)$/i, '').replace(/[^\w.\-]+/g, '_').slice(0, 80)) || 'image'
+    const extension = match[1] === 'jpg' ? 'jpeg' : match[1]
+    const filePath = join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}-${base}.${extension}`)
+    await writeFile(filePath, bytes)
+    return { path: filePath, name: `${base}.${extension}` }
   })
   ipcMain.handle('ccli:save-settings', async (event, patch: unknown) => {
     assertTrusted(event)
