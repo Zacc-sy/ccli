@@ -1,0 +1,624 @@
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  session,
+  shell,
+  type IpcMainInvokeEvent,
+  type MenuItemConstructorOptions
+} from 'electron'
+import {
+  ALLOWED_RPC_METHODS,
+  type AllowedRpcMethod,
+  type AppSettings,
+  type BootstrapData,
+  type CcliBridge,
+  type CodexBridgeEvent,
+  type CodexModel,
+  type CodexNotification,
+  type CodexStatus,
+  type RpcId,
+  type ServerRequest
+} from '../shared/protocol'
+import { resolveCodexBinary } from './codex-binary'
+import { CodexClient, sanitizeDiagnostic } from './codex-client'
+import { isValidAllowedMethod, validateRpcCall } from './rpc-policy'
+import { SettingsStore } from './settings'
+
+const FORWARDED_NOTIFICATION_METHODS = new Set<string>([
+  'turn/started',
+  'turn/completed',
+  'turn/plan/updated',
+  'turn/diff/updated',
+  'item/started',
+  'item/completed',
+  'item/agentMessage/delta',
+  'item/plan/delta',
+  'item/reasoning/summaryPartAdded',
+  'item/reasoning/summaryTextDelta',
+  'item/reasoning/textDelta',
+  'item/commandExecution/outputDelta',
+  'item/fileChange/outputDelta',
+  'item/fileChange/patchUpdated',
+  'item/mcpToolCall/progress',
+  'thread/started',
+  'thread/name/updated',
+  'thread/status/changed',
+  'thread/archived',
+  'thread/deleted',
+  'thread/tokenUsage/updated',
+  'thread/settings/updated',
+  'error',
+  'warning',
+  'mcpServer/startupStatus/updated'
+])
+
+const isDev = !app.isPackaged
+const rendererDevUrl = process.env.ELECTRON_RENDERER_URL
+const rendererFile = join(__dirname, '../renderer/index.html')
+const rendererFileUrl = pathToFileURL(rendererFile).href
+const preloadFile = join(__dirname, '../preload/index.js')
+const iconFile = app.isPackaged
+  ? join(process.resourcesPath, 'icon.png')
+  : resolve(__dirname, '../../build/icon.png')
+
+app.setName('ccli-dsh')
+
+const defaultCwd = (() => {
+  const cwd = process.cwd()
+  return cwd && cwd !== '/' ? resolve(cwd) : homedir()
+})()
+
+let mainWindow: BrowserWindow | null = null
+let client: CodexClient | null = null
+let status: CodexStatus = { state: 'disconnected' }
+let models: CodexModel[] = []
+let serviceStarted = false
+let startPromise: Promise<void> | null = null
+let quitting = false
+
+const settingsStore = new SettingsStore(app.getPath('userData'), defaultCwd)
+
+function broadcast(event: CodexBridgeEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send('ccli:event', event)
+    }
+  }
+}
+
+function updateStatus(next: CodexStatus): void {
+  status = { ...next }
+  broadcast({ type: 'status', status })
+}
+
+function normalizeModels(raw: unknown): CodexModel[] {
+  if (!Array.isArray(raw)) {
+    return []
+  }
+  const normalized: CodexModel[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue
+    }
+    const item = entry as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.model !== 'string') {
+      continue
+    }
+    const efforts = Array.isArray(item.supportedReasoningEfforts)
+      ? item.supportedReasoningEfforts
+          .filter(
+            (effort): effort is Record<string, unknown> =>
+              Boolean(effort) && typeof effort === 'object' && typeof (effort as Record<string, unknown>).reasoningEffort === 'string'
+          )
+          .map((effort) => ({
+            reasoningEffort: String(effort.reasoningEffort),
+            description: typeof effort.description === 'string' ? effort.description : ''
+          }))
+      : []
+    normalized.push({
+      id: item.id,
+      model: item.model,
+      displayName: typeof item.displayName === 'string' && item.displayName ? item.displayName : item.model,
+      description: typeof item.description === 'string' ? item.description : '',
+      hidden: item.hidden === true,
+      isDefault: item.isDefault === true,
+      defaultReasoningEffort: typeof item.defaultReasoningEffort === 'string' ? item.defaultReasoningEffort : (efforts[0]?.reasoningEffort ?? 'medium'),
+      supportedReasoningEfforts: efforts
+    })
+  }
+  return normalized
+}
+
+function createClient(binaryPath: string, version?: string): CodexClient {
+  return new CodexClient({
+    binaryPath,
+    version,
+    cwd: homedir(),
+    handlers: {
+      onStatus: updateStatus,
+      onNotification: (notification: CodexNotification) => {
+        if (!FORWARDED_NOTIFICATION_METHODS.has(notification.method)) {
+          return
+        }
+        broadcast({ type: 'notification', notification })
+      },
+      onServerRequest: (request: ServerRequest) => {
+        broadcast({ type: 'server-request', request })
+      },
+      onServerRequestResolved: (requestId: RpcId) => {
+        broadcast({ type: 'server-request-resolved', requestId })
+      },
+      onServerRequestsCleared: () => {
+        broadcast({ type: 'server-requests-cleared' })
+      }
+    }
+  })
+}
+
+async function startCodexService(): Promise<void> {
+  if (startPromise) {
+    return startPromise
+  }
+  startPromise = (async () => {
+    serviceStarted = true
+    const previous = client
+    client = null
+    if (previous) {
+      await previous.stop().catch(() => undefined)
+    }
+
+    updateStatus({ state: 'starting' })
+    let settings: AppSettings
+    try {
+      settings = await settingsStore.load()
+    } catch {
+      settings = { codexBinary: '', lastCwd: defaultCwd }
+    }
+
+    let resolved: Awaited<ReturnType<typeof resolveCodexBinary>>
+    try {
+      resolved = await resolveCodexBinary(settings.codexBinary)
+    } catch {
+      resolved = null
+    }
+    if (!resolved) {
+      models = []
+      updateStatus({
+        state: 'error',
+        error: '未找到可用的 Codex CLI。请先安装 codex，或在设置中选择可执行文件。'
+      })
+      return
+    }
+
+    const nextClient = createClient(resolved.path, resolved.version)
+    client = nextClient
+    try {
+      await nextClient.start()
+    } catch (error) {
+      models = []
+      if (client === nextClient) {
+        updateStatus({
+          state: 'error',
+          error: sanitizeDiagnostic(error instanceof Error ? error.message : 'Codex 启动失败'),
+          binaryPath: resolved.path,
+          version: resolved.version
+        })
+      }
+      return
+    }
+
+    try {
+      const response = await nextClient.request<{ data?: unknown }>('model/list', { limit: 100 })
+      models = normalizeModels(response?.data)
+    } catch {
+      models = []
+      broadcast({
+        type: 'notification',
+        notification: { method: 'warning', params: { message: '已连接 Codex，但暂时无法读取模型列表。', threadId: null } }
+      })
+    }
+  })().finally(() => {
+    startPromise = null
+  })
+  return startPromise
+}
+
+async function buildBootstrap(): Promise<BootstrapData> {
+  if (!serviceStarted) {
+    await startCodexService()
+  }
+  const settings = await settingsStore.load()
+  return {
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    defaultCwd,
+    settings,
+    status: { ...status },
+    models
+  }
+}
+
+function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+  const frameUrl = event.senderFrame?.url ?? ''
+  if (rendererDevUrl && frameUrl.startsWith(rendererDevUrl)) {
+    return true
+  }
+  try {
+    const parsed = new URL(frameUrl)
+    parsed.hash = ''
+    parsed.search = ''
+    return parsed.href === rendererFileUrl
+  } catch {
+    return false
+  }
+}
+
+function assertTrusted(event: IpcMainInvokeEvent): void {
+  if (!isTrustedSender(event)) {
+    throw new Error('拒绝来自未知页面的请求')
+  }
+}
+
+function registerIpcHandlers(): void {
+  const bridge: Pick<
+    CcliBridge,
+    | 'bootstrap'
+    | 'reconnect'
+    | 'rpc'
+    | 'respondServerRequest'
+    | 'rejectServerRequest'
+    | 'chooseDirectory'
+    | 'chooseExecutable'
+    | 'saveSettings'
+    | 'openExternal'
+    | 'copyText'
+  > = {
+    bootstrap: async () => buildBootstrap(),
+    reconnect: async () => {
+      await startCodexService()
+      return buildBootstrap()
+    },
+    rpc: async <T = unknown>(method: AllowedRpcMethod, params?: unknown): Promise<T> => {
+      if (!isValidAllowedMethod(method, ALLOWED_RPC_METHODS)) {
+        throw new Error('不支持的 RPC 方法')
+      }
+      if (!client || status.state !== 'connected') {
+        throw new Error(status.error || 'Codex 尚未连接')
+      }
+      const cleanParams = validateRpcCall(method, params)
+      return client.request<T>(method, cleanParams)
+    },
+    respondServerRequest: async (requestId: RpcId, result: unknown) => {
+      if ((typeof requestId !== 'string' && typeof requestId !== 'number') || typeof result === 'undefined') {
+        throw new Error('审批响应参数无效')
+      }
+      if (!client) {
+        throw new Error('Codex 尚未连接')
+      }
+      client.respondServerRequest(requestId, result)
+    },
+    rejectServerRequest: async (requestId: RpcId, message: string) => {
+      if ((typeof requestId !== 'string' && typeof requestId !== 'number') || typeof message !== 'string') {
+        throw new Error('拒绝请求参数无效')
+      }
+      if (!client) {
+        throw new Error('Codex 尚未连接')
+      }
+      client.rejectServerRequest(requestId, message.slice(0, 1000))
+    },
+    chooseDirectory: async (defaultPath?: string) => {
+      const settings = await settingsStore.load()
+      const initial = typeof defaultPath === 'string' && existsSync(defaultPath) ? defaultPath : settings.lastCwd
+      const options: Electron.OpenDialogOptions = {
+        title: '选择工作目录',
+        defaultPath: initial,
+        buttonLabel: '选择文件夹',
+        properties: ['openDirectory', 'createDirectory']
+      }
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, options)
+        : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    },
+    chooseExecutable: async (defaultPath?: string) => {
+      const settings = await settingsStore.load()
+      const candidateDir =
+        typeof defaultPath === 'string' && defaultPath ? dirname(defaultPath) : settings.codexBinary ? dirname(settings.codexBinary) : '/usr/local/bin'
+      const options: Electron.OpenDialogOptions = {
+        title: '选择 Codex CLI 可执行文件',
+        defaultPath: existsSync(candidateDir) ? candidateDir : undefined,
+        buttonLabel: '选择',
+        properties: ['openFile', 'showHiddenFiles']
+      }
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, options)
+        : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    },
+    saveSettings: async (patch: Partial<AppSettings>) => {
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw new Error('设置格式无效')
+      }
+      const cleanPatch: Partial<AppSettings> = {}
+      if ('codexBinary' in patch) cleanPatch.codexBinary = patch.codexBinary
+      if ('lastCwd' in patch) cleanPatch.lastCwd = patch.lastCwd
+      return settingsStore.save(cleanPatch)
+    },
+    openExternal: async (url: string) => {
+      if (typeof url !== 'string' || url.length > 4096) {
+        throw new Error('链接无效')
+      }
+      let parsed: URL
+      try {
+        parsed = new URL(url)
+      } catch {
+        throw new Error('链接格式无效')
+      }
+      if (!['https:', 'http:', 'mailto:'].includes(parsed.protocol)) {
+        throw new Error('仅允许打开 http、https 或 mailto 链接')
+      }
+      await shell.openExternal(parsed.href)
+    },
+    copyText: async (text: string) => {
+      if (typeof text !== 'string') {
+        throw new Error('复制内容无效')
+      }
+      if (Buffer.byteLength(text, 'utf8') > 4 * 1024 * 1024) {
+        throw new Error('复制内容过长')
+      }
+      clipboard.writeText(text)
+    }
+  }
+
+  ipcMain.handle('ccli:bootstrap', async (event) => {
+    assertTrusted(event)
+    return bridge.bootstrap()
+  })
+  ipcMain.handle('ccli:reconnect', async (event) => {
+    assertTrusted(event)
+    return bridge.reconnect()
+  })
+  ipcMain.handle('ccli:rpc', async (event, method: unknown, params: unknown) => {
+    assertTrusted(event)
+    if (!isValidAllowedMethod(method, ALLOWED_RPC_METHODS)) {
+      throw new Error('不支持的 RPC 方法')
+    }
+    return bridge.rpc(method, params)
+  })
+  ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
+    assertTrusted(event)
+    if (typeof requestId !== 'string' && typeof requestId !== 'number') {
+      throw new Error('请求 ID 无效')
+    }
+    await bridge.respondServerRequest(requestId, result)
+  })
+  ipcMain.handle('ccli:reject-request', async (event, requestId: unknown, message: unknown) => {
+    assertTrusted(event)
+    if (typeof requestId !== 'string' && typeof requestId !== 'number') {
+      throw new Error('请求 ID 无效')
+    }
+    await bridge.rejectServerRequest(requestId, typeof message === 'string' ? message : '用户取消了该请求')
+  })
+  ipcMain.handle('ccli:choose-directory', async (event, defaultPath: unknown) => {
+    assertTrusted(event)
+    return bridge.chooseDirectory(typeof defaultPath === 'string' ? defaultPath : undefined)
+  })
+  ipcMain.handle('ccli:choose-executable', async (event, defaultPath: unknown) => {
+    assertTrusted(event)
+    return bridge.chooseExecutable(typeof defaultPath === 'string' ? defaultPath : undefined)
+  })
+  ipcMain.handle('ccli:save-settings', async (event, patch: unknown) => {
+    assertTrusted(event)
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new Error('设置格式无效')
+    }
+    return bridge.saveSettings(patch as Partial<AppSettings>)
+  })
+  ipcMain.handle('ccli:open-external', async (event, url: unknown) => {
+    assertTrusted(event)
+    await bridge.openExternal(typeof url === 'string' ? url : '')
+  })
+  ipcMain.handle('ccli:copy-text', async (event, text: unknown) => {
+    assertTrusted(event)
+    await bridge.copyText(typeof text === 'string' ? text : '')
+  })
+}
+
+function configureSessionSecurity(): void {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
+}
+
+function attachWindowHandlers(window: BrowserWindow): void {
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url)
+      if (['https:', 'http:', 'mailto:'].includes(parsed.protocol)) {
+        void shell.openExternal(parsed.href)
+      }
+    } catch {
+      // Ignore malformed links.
+    }
+    return { action: 'deny' }
+  })
+  window.webContents.on('will-navigate', (event, url) => {
+    if (url !== window.webContents.getURL()) {
+      event.preventDefault()
+    }
+  })
+  window.webContents.on('context-menu', (_event, params) => {
+    const template: MenuItemConstructorOptions[] = []
+    if (params.isEditable) {
+      template.push(
+        { role: 'undo', enabled: params.editFlags.canUndo },
+        { role: 'redo', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll }
+      )
+    } else if (params.selectionText) {
+      template.push({ role: 'copy' })
+    }
+    if (isDev && params.isEditable === false && !params.selectionText) {
+      if (template.length > 0) template.push({ type: 'separator' })
+      template.push({ label: '检查元素', click: () => window.webContents.inspectElement(params.x, params.y) })
+    }
+    if (template.length > 0) {
+      Menu.buildFromTemplate(template).popup({ window })
+    }
+  })
+}
+
+function createWindow(): void {
+  const icon = existsSync(iconFile) ? nativeImage.createFromPath(iconFile) : undefined
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 940,
+    minHeight: 640,
+    show: false,
+    title: 'ccli-dsh',
+    backgroundColor: '#f3f7fd',
+    icon,
+    ...(process.platform === 'darwin'
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 16, y: 16 }
+        }
+      : {}),
+    webPreferences: {
+      preload: preloadFile,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: true
+    }
+  })
+
+  attachWindowHandlers(mainWindow)
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show()
+  })
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (rendererDevUrl) {
+    void mainWindow.loadURL(rendererDevUrl)
+  } else {
+    void mainWindow.loadFile(rendererFile)
+  }
+}
+
+function buildApplicationMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null)
+    return
+  }
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: 'ccli-dsh',
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' }
+      ]
+    },
+    {
+      label: '窗口',
+      submenu: [{ role: 'minimize', label: '最小化' }, { role: 'zoom', label: '缩放' }, { role: 'front', label: '前置全部窗口' }]
+    }
+  ]
+  if (isDev) {
+    template.push({
+      label: '开发',
+      submenu: [
+        { role: 'reload', label: '重新加载' },
+        { role: 'toggleDevTools', label: '开发者工具' }
+      ]
+    })
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+
+  void app.whenReady().then(() => {
+    configureSessionSecurity()
+    registerIpcHandlers()
+    buildApplicationMenu()
+    if (process.platform === 'darwin' && existsSync(iconFile)) {
+      app.dock?.setIcon(iconFile)
+    }
+    createWindow()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+
+  app.on('before-quit', (event) => {
+    if (quitting) {
+      return
+    }
+    if (client) {
+      event.preventDefault()
+      quitting = true
+      const active = client
+      client = null
+      void active
+        .stop()
+        .catch(() => undefined)
+        .finally(() => app.quit())
+    } else {
+      quitting = true
+    }
+  })
+}

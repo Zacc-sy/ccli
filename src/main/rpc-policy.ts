@@ -1,0 +1,265 @@
+import { isAbsolute, resolve } from 'node:path'
+import type { AllowedRpcMethod, ApprovalPolicy, SandboxMode } from '../shared/protocol'
+
+type Params = Record<string, unknown>
+
+const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['untrusted', 'on-request', 'never']
+const SANDBOX_MODES: readonly SandboxMode[] = ['read-only', 'workspace-write', 'danger-full-access']
+const MAX_TEXT_BYTES = 256 * 1024
+
+function isRecord(value: unknown): value is Params {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function requireRecord(value: unknown): Params {
+  if (!isRecord(value)) {
+    throw new Error('请求参数格式无效')
+  }
+  return value
+}
+
+function optionalString(value: unknown, label: string, maxLength = 512): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  if (typeof value !== 'string') {
+    throw new Error(`${label} 必须是字符串`)
+  }
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > maxLength) {
+    throw new Error(`${label} 长度无效`)
+  }
+  return trimmed
+}
+
+function requiredString(value: unknown, label: string, maxLength = 512): string {
+  const result = optionalString(value, label, maxLength)
+  if (!result) {
+    throw new Error(`缺少 ${label}`)
+  }
+  return result
+}
+
+function optionalAbsolutePath(value: unknown, label: string): string | undefined {
+  const path = optionalString(value, label, 4096)
+  if (!path) {
+    return undefined
+  }
+  if (!isAbsolute(path)) {
+    throw new Error(`${label} 必须是绝对路径`)
+  }
+  return resolve(path)
+}
+
+function optionalApprovalPolicy(value: unknown): ApprovalPolicy | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  if (typeof value !== 'string' || !APPROVAL_POLICIES.includes(value as ApprovalPolicy)) {
+    throw new Error('审批策略无效')
+  }
+  return value as ApprovalPolicy
+}
+
+function optionalSandboxMode(value: unknown): SandboxMode | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  if (typeof value !== 'string' || !SANDBOX_MODES.includes(value as SandboxMode)) {
+    throw new Error('沙箱模式无效')
+  }
+  return value as SandboxMode
+}
+
+function normalizeInput(raw: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    throw new Error('消息内容无效')
+  }
+  let totalBytes = 0
+  const inputs: Array<Record<string, unknown>> = []
+  for (const entry of raw) {
+    if (!isRecord(entry) || entry.type !== 'text' || typeof entry.text !== 'string') {
+      throw new Error('当前界面只支持文本消息')
+    }
+    const text = entry.text
+    if (!text.trim()) {
+      throw new Error('消息不能为空')
+    }
+    totalBytes += Buffer.byteLength(text, 'utf8')
+    if (totalBytes > MAX_TEXT_BYTES) {
+      throw new Error('消息过长')
+    }
+    inputs.push({ type: 'text', text, text_elements: [] })
+  }
+  return inputs
+}
+
+function optionalPositiveInteger(value: unknown, label: string, max = 500): number | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new Error(`${label} 无效`)
+  }
+  return value
+}
+
+function optionalBoolean(value: unknown, label: string): boolean | undefined {
+  if (value === undefined || value === null) {
+    return undefined
+  }
+  if (typeof value !== 'boolean') {
+    throw new Error(`${label} 无效`)
+  }
+  return value
+}
+
+function normalizeTurnSandboxPolicy(raw: unknown): Params | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined
+  }
+  if (!isRecord(raw) || typeof raw.type !== 'string') {
+    throw new Error('沙箱策略格式无效')
+  }
+  if (raw.type === 'dangerFullAccess') {
+    return { type: 'dangerFullAccess' }
+  }
+  if (raw.type === 'readOnly') {
+    return { type: 'readOnly', networkAccess: raw.networkAccess === true }
+  }
+  if (raw.type === 'workspaceWrite') {
+    const writableRoots: string[] = []
+    if (raw.writableRoots !== undefined && raw.writableRoots !== null) {
+      if (!Array.isArray(raw.writableRoots) || raw.writableRoots.length > 20) {
+        throw new Error('可写目录列表无效')
+      }
+      for (const root of raw.writableRoots) {
+        const normalized = optionalAbsolutePath(root, '可写目录')
+        if (normalized) {
+          writableRoots.push(normalized)
+        }
+      }
+    }
+    return {
+      type: 'workspaceWrite',
+      writableRoots,
+      networkAccess: raw.networkAccess === true,
+      excludeTmpdirEnvVar: raw.excludeTmpdirEnvVar === true,
+      excludeSlashTmp: raw.excludeSlashTmp === true
+    }
+  }
+  throw new Error('不支持的沙箱策略')
+}
+
+export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): Params {
+  const params = rawParams === undefined || rawParams === null ? {} : requireRecord(rawParams)
+  const clean: Params = {}
+
+  switch (method) {
+    case 'model/list': {
+      const limit = optionalPositiveInteger(params.limit, '模型列表数量', 200)
+      const includeHidden = optionalBoolean(params.includeHidden, 'includeHidden')
+      if (limit !== undefined) clean.limit = limit
+      if (includeHidden !== undefined) clean.includeHidden = includeHidden
+      return clean
+    }
+    case 'thread/list': {
+      const limit = optionalPositiveInteger(params.limit, '会话列表数量', 200)
+      const cursor = optionalString(params.cursor, 'cursor', 1024)
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const searchTerm = optionalString(params.searchTerm, '搜索内容', 200)
+      const archived = optionalBoolean(params.archived, 'archived')
+      const useStateDbOnly = optionalBoolean(params.useStateDbOnly, 'useStateDbOnly')
+      if (limit !== undefined) clean.limit = limit
+      if (cursor) clean.cursor = cursor
+      if (cwd) clean.cwd = cwd
+      if (searchTerm) clean.searchTerm = searchTerm
+      if (archived !== undefined) clean.archived = archived
+      if (useStateDbOnly !== undefined) clean.useStateDbOnly = useStateDbOnly
+      if (params.sortKey === 'updated_at' || params.sortKey === 'created_at' || params.sortKey === 'recency_at') {
+        clean.sortKey = params.sortKey
+      }
+      if (params.sortDirection === 'asc' || params.sortDirection === 'desc') {
+        clean.sortDirection = params.sortDirection
+      }
+      return clean
+    }
+    case 'thread/start': {
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const model = optionalString(params.model, '模型', 128)
+      const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
+      const sandbox = optionalSandboxMode(params.sandbox)
+      if (cwd) clean.cwd = cwd
+      if (model) clean.model = model
+      if (approvalPolicy) clean.approvalPolicy = approvalPolicy
+      if (sandbox) clean.sandbox = sandbox
+      return clean
+    }
+    case 'thread/resume': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const model = optionalString(params.model, '模型', 128)
+      const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
+      const sandbox = optionalSandboxMode(params.sandbox)
+      const excludeTurns = optionalBoolean(params.excludeTurns, 'excludeTurns')
+      if (cwd) clean.cwd = cwd
+      if (model) clean.model = model
+      if (approvalPolicy) clean.approvalPolicy = approvalPolicy
+      if (sandbox) clean.sandbox = sandbox
+      if (excludeTurns !== undefined) clean.excludeTurns = excludeTurns
+      return clean
+    }
+    case 'thread/read': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.includeTurns = true
+      return clean
+    }
+    case 'thread/name/set': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.name = requiredString(params.name, '会话标题', 160)
+      return clean
+    }
+    case 'thread/archive': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'turn/start': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.input = normalizeInput(params.input)
+      const clientUserMessageId = optionalString(params.clientUserMessageId, '消息 ID', 160)
+      const model = optionalString(params.model, '模型', 128)
+      const effort = optionalString(params.effort, '推理强度', 64)
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
+      const sandboxPolicy = normalizeTurnSandboxPolicy(params.sandboxPolicy)
+      if (clientUserMessageId) clean.clientUserMessageId = clientUserMessageId
+      if (model) clean.model = model
+      if (effort) clean.effort = effort
+      if (cwd) clean.cwd = cwd
+      if (approvalPolicy) clean.approvalPolicy = approvalPolicy
+      if (sandboxPolicy) clean.sandboxPolicy = sandboxPolicy
+      return clean
+    }
+    case 'turn/steer': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.expectedTurnId = requiredString(params.expectedTurnId, 'expectedTurnId', 256)
+      clean.input = normalizeInput(params.input)
+      const clientUserMessageId = optionalString(params.clientUserMessageId, '消息 ID', 160)
+      if (clientUserMessageId) clean.clientUserMessageId = clientUserMessageId
+      return clean
+    }
+    case 'turn/interrupt': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.turnId = requiredString(params.turnId, 'turnId', 256)
+      return clean
+    }
+    default: {
+      const exhaustive: never = method
+      throw new Error(`不支持的 RPC 方法：${String(exhaustive)}`)
+    }
+  }
+}
+
+export function isValidAllowedMethod(method: unknown, allowed: readonly string[]): method is AllowedRpcMethod {
+  return typeof method === 'string' && allowed.includes(method)
+}
