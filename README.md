@@ -12,10 +12,13 @@ codex app-server --listen stdio://
 
 ## 功能
 
-- 多会话：会话列表、搜索、新建、切换、自动恢复最近工作目录
+- 多会话：会话列表、搜索、新建、切换、置顶、归档、删除
+- 项目管理：新建项目（选择文件夹）、项目内新建会话、右键归档/删除项目及其会话
+- 多模型供应商：自动发现 `~/.codex/*.config.toml` 配置 Profile（GLM / DeepSeek / Kimi / OpenAI 等）
+- 完整设置页：左侧分类导航 + 右侧详情，可配置供应商、链接、模型列表、思考强度、Profile、连接与工作目录
 - 流式对话：助手消息、思考过程、执行计划、Token 用量
 - 工具可视化：终端命令、文件修改（diff）、MCP 工具、网络搜索、图像生成
-- 会话配置：模型、推理强度、沙箱模式（只读 / 工作区可写 / 完全访问）、审批策略
+- 会话配置：供应商 / 模型号 / 思考强度三个下拉控件，沙箱模式与审批策略
 - 审批弹窗：命令执行、文件修改、额外权限、用户输入问答、MCP elicitation、旧版审批
 - 安全设计：渲染进程沙箱、CSP、IPC 来源校验、RPC 方法白名单与参数归一化、审批响应校验
 
@@ -43,6 +46,7 @@ CODEX_SMOKE=1 npm run test:codex
 ```
 src/main/        Electron 主进程
   index.ts         应用生命周期、窗口、IPC、Codex 服务启动
+  profiles.ts      ~/.codex/*.config.toml 发现、模型目录、-c 覆盖参数
   codex-client.ts  app-server JSON-RPC 客户端（stdio）
   codex-binary.ts  codex 可执行文件发现与版本探测
   rpc-policy.ts    RPC 方法白名单与参数校验
@@ -69,11 +73,20 @@ tests/           Vitest 单元测试与可选冒烟测试
 
 所有请求参数在主进程经 `rpc-policy.ts` 校验后才发送；所有审批响应在回传前经 `shared/approvals.ts` 归一化。
 
+## 模型与 Profile
+
+应用会自动发现 `~/.codex/*.config.toml`（例如 `zai-glm54`、`deepseek-flash`、`kimicode-intl`），
+并在设置页的「配置 Profile」中切换。切换时会用 `codex app-server -c key=value` 覆盖
+model / provider 定义，不修改你的配置文件；供应商与模型在每次 `thread/start` 时传入，
+因此会话列表不会被 profile 的项目范围过滤。
+
+自定义供应商的模型列表可在设置页「模型配置」中增删；首页只提供下拉选择，不允许手写模型名。
+
 ## 已知限制
 
 - 当前仅支持文本消息输入（不含图片/音频上传）。
 - 依赖 Codex CLI 的登录状态与模型可用性；用量限制或网络问题会以通知形式显示在会话中。
-- 打包配置目前只验证了 macOS `dir` 目标。
+- 打包配置目前只验证了 macOS `dir` 目标；已安装到 `/Applications/ccli.app`。
 
 ## License
 
