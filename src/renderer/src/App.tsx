@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import { PanelLeftClose, PanelLeftOpen, PanelRight, Search } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, Search } from 'lucide-react'
 import type {
   AppSettings,
   BootstrapData,
@@ -853,12 +853,12 @@ export function App(): JSX.Element {
         <div className="title-bar-actions">
           <button
             type="button"
-            className="title-bar-button"
-            onClick={() => setWorkspaceOpen(true)}
-            aria-label="新标签页"
-            title="新标签页"
+            className={`title-bar-button ${workspaceOpen ? 'is-active' : ''}`}
+            onClick={() => setWorkspaceOpen((open) => !open)}
+            aria-label={workspaceOpen ? '收起右侧面板' : '新标签页'}
+            title={workspaceOpen ? '收起右侧面板' : '新标签页'}
           >
-            <PanelRight size={17} />
+            {workspaceOpen ? <PanelRightClose size={17} /> : <PanelRight size={17} />}
           </button>
         </div>
       </header>
@@ -909,13 +909,12 @@ export function App(): JSX.Element {
         onChooseCwd={() => void handleChooseCwd()}
         onSelectProject={handleNewThreadInCwd}
       />
-      {workspaceOpen ? (
-        <WorkspacePanel
-          cwd={config.cwd}
-          onClose={() => setWorkspaceOpen(false)}
-          onInsertPrompt={(text) => setComposerValue(text)}
-        />
-      ) : null}
+      <WorkspacePanel
+        open={workspaceOpen}
+        cwd={config.cwd}
+        onClose={() => setWorkspaceOpen(false)}
+        onInsertPrompt={(text) => setComposerValue(text)}
+      />
       </div>
       {settingsOpen && settings ? (
         <SettingsModal

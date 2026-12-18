@@ -3759,6 +3759,10 @@ a {
   background: var(--bg);
 }
 
+.workspace-panel.is-hidden {
+  display: none;
+}
+
 .workspace-resize-handle {
   position: absolute;
   left: -3px;

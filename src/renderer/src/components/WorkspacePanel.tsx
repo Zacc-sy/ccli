@@ -12,7 +12,6 @@ import {
   Globe,
   Loader2,
   MoreHorizontal,
-  PanelRight,
   Plus,
   Presentation,
   RefreshCw,
@@ -45,6 +44,7 @@ interface WorkspacePanelProps {
   cwd: string
   onClose: () => void
   onInsertPrompt?: (text: string) => void
+  open?: boolean
 }
 
 interface FileNode {
@@ -600,7 +600,7 @@ function SlidesTab({
 /* -------------------------------------------------------------------------- */
 
 const TAB_ICONS: Record<WorkspaceTabType, LucideIcon> = {
-  launcher: PanelRight,
+  launcher: Plus,
   terminal: SquareTerminal,
   page: Globe,
   file: FolderOpen,
@@ -693,7 +693,12 @@ function LauncherTab({ onOpen }: { onOpen: LauncherOpen }): JSX.Element {
   )
 }
 
-export function WorkspacePanel({ cwd, onClose, onInsertPrompt }: WorkspacePanelProps): JSX.Element {
+export function WorkspacePanel({
+  cwd,
+  onClose,
+  onInsertPrompt,
+  open = true
+}: WorkspacePanelProps): JSX.Element {
   const initialTabIdRef = useRef(createTabId())
   const [tabs, setTabs] = useState<WorkspaceTab[]>(() => [
     { id: initialTabIdRef.current, type: 'launcher', title: '新标签页' }
@@ -774,8 +779,16 @@ export function WorkspacePanel({ cwd, onClose, onInsertPrompt }: WorkspacePanelP
 
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null
 
+  useEffect(() => {
+    if (open && tabs.length === 0) {
+      const id = createTabId()
+      setTabs([{ id, type: 'launcher', title: '新标签页' }])
+      setActiveId(id)
+    }
+  }, [open, tabs.length])
+
   return (
-    <aside className="workspace-panel" style={{ width }}>
+    <aside className={`workspace-panel ${open ? '' : 'is-hidden'}`} style={{ width }}>
       <div className="workspace-resize-handle" onMouseDown={startResize} />
       <div className="workspace-tabbar">
         <div className="workspace-tabs" role="tablist">
@@ -821,7 +834,7 @@ export function WorkspacePanel({ cwd, onClose, onInsertPrompt }: WorkspacePanelP
           title="新标签页"
           aria-label="新标签页"
         >
-          <PanelRight size={16} />
+          <Plus size={16} />
         </button>
       </div>
 
