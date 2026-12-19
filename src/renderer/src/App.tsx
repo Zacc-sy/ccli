@@ -1030,19 +1030,6 @@ export function App(): JSX.Element {
     [settings, addToast]
   )
 
-  const handleSaveUpdateUrl = useCallback(
-    async (url: string): Promise<void> => {
-      try {
-        const next = await window.ccli.saveSettings({ updateManifestUrl: url })
-        setSettings(next)
-        addToast('更新源已保存')
-      } catch (error) {
-        addToast(errorMessage(error), 'error')
-      }
-    },
-    [addToast]
-  )
-
   const handleDeleteProject = useCallback(
     async (cwd: string): Promise<void> => {
       const target = normalizeCwd(cwd)
@@ -1469,7 +1456,6 @@ export function App(): JSX.Element {
           onSaveModelConfig={handleSaveModelConfig}
           onRestoreProject={(cwd) => void handleRestoreProject(cwd)}
           onRemoveArchivedProject={(cwd) => void handleRemoveArchivedProject(cwd)}
-          onSaveUpdateUrl={handleSaveUpdateUrl}
           initialSection={settingsSection}
         />
       ) : null}

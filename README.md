@@ -27,7 +27,6 @@ codex app-server --listen stdio://
 - 审批弹窗：命令执行、文件修改、额外权限、用户输入问答、MCP elicitation、旧版审批
 - 会话目标：设置 / 清除当前会话目标，并在会话顶部显示状态与 Token 预算
 - 代码审查：一键创建独立审查会话，运行 `review/start` 审查未提交改动
-- 更新检查：设置 → 关于 ccli 中配置 `update.json` 更新源，点击「检查更新」自动下载、安装并重启
 - 快捷键：`Cmd/Ctrl + T/N` 新会话、`K` 搜索、`,` 设置、`B` 侧栏、`W` 关闭工作区、`Esc` 关闭浮层
 - 系统集成：托盘菜单、多窗口、后台任务完成通知、DeepSeek Harness 交接按钮
 - 安全设计：渲染进程沙箱、CSP、IPC 来源校验、RPC 方法白名单与参数归一化、审批响应校验
@@ -88,25 +87,6 @@ npm test
 npm run package:mac
 ditto release/mac-arm64/ccli.app /Applications/ccli.app
 ```
-
-### 2.1 应用内一键更新
-
-设置 → 关于 ccli → 更新源，填写一个 `update.json` 地址：
-
-```json
-{
-  "version": "0.2.0",
-  "notes": "修复若干问题",
-  "url": "https://example.com/ccli-0.2.0-mac-arm64.zip"
-}
-```
-
-`url` 指向一个 zip，里面包含 `ccli.app`。点击「检查更新」后：
-
-- 无新版本：提示「无更新」
-- 有新版本：自动下载 → 解压 → 替换 `/Applications/ccli.app` → 自动重启
-
-下载进度会显示在按钮下方；更新包上限 1 GB，仅支持 http(s) 地址。
 
 ### 3. DeepSeek Harness 更新
 

@@ -130,7 +130,6 @@ interface SettingsModalProps {
   onSaveModelConfig: (patch: ModelConfigPatch) => Promise<void>
   onRestoreProject: (cwd: string) => void
   onRemoveArchivedProject: (cwd: string) => void
-  onSaveUpdateUrl: (url: string) => Promise<void>
   initialSection?: SettingsSection
 }
 
@@ -193,21 +192,9 @@ export function SettingsModal({
   onSaveModelConfig,
   onRestoreProject,
   onRemoveArchivedProject,
-  onSaveUpdateUrl,
   initialSection = 'model'
 }: SettingsModalProps): JSX.Element {
   const [section, setSection] = useState<SettingsSection>(initialSection)
-  const [updateUrl, setUpdateUrl] = useState(settings.updateManifestUrl || '')
-  const [updateBusy, setUpdateBusy] = useState(false)
-  const [updateMessage, setUpdateMessage] = useState('')
-  const [updateProgress, setUpdateProgress] = useState(0)
-
-  useEffect(() => {
-    return window.ccli.onUpdateProgress((progress) => {
-      setUpdateMessage(progress.message)
-      setUpdateProgress(progress.percent)
-    })
-  }, [])
 
   useEffect(() => {
     setSection(initialSection)
@@ -540,35 +527,6 @@ export function SettingsModal({
     </>
   )
 
-  const runUpdate = async (): Promise<void> => {
-    if (updateBusy) return
-    setUpdateBusy(true)
-    setUpdateProgress(0)
-    setUpdateMessage('正在检查更新…')
-    try {
-      const result = await window.ccli.checkUpdate()
-      if (!result.hasUpdate) {
-        setUpdateMessage('无更新')
-        window.alert('无更新')
-        return
-      }
-      if (!result.url) {
-        setUpdateMessage('更新包地址缺失')
-        window.alert('更新包地址缺失，请在更新源中填写 url')
-        return
-      }
-      setUpdateMessage(`发现新版本 ${result.latestVersion}，正在下载…`)
-      await window.ccli.installUpdate(result.url)
-      setUpdateMessage('更新完成，正在重启…')
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      setUpdateMessage(message)
-      window.alert(message)
-    } finally {
-      setUpdateBusy(false)
-    }
-  }
-
   const renderAboutSection = (): JSX.Element => (
     <>
       <div className="settings-section-title">详细信息</div>
@@ -596,41 +554,6 @@ export function SettingsModal({
         >
           在 DSH 中打开
         </button>
-      </SettingsRow>
-      <SettingsRow label="更新源" description="填写 update.json 的 URL；留空则无法检查更新">
-        <div className="settings-update-panel">
-        <div className="settings-inline-add">
-          <input
-            className="settings-control"
-            aria-label="更新源 URL"
-            value={updateUrl}
-            placeholder="https://example.com/update.json"
-            spellCheck={false}
-            onChange={(event) => setUpdateUrl(event.target.value)}
-          />
-          <button
-            type="button"
-            className="button subtle"
-            onClick={() => void onSaveUpdateUrl(updateUrl)}
-          >
-            保存
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => void runUpdate()}
-            disabled={updateBusy}
-          >
-            {updateBusy ? '正在更新…' : '检查更新'}
-          </button>
-        </div>
-        {updateBusy ? (
-          <div className="update-progress" role="progressbar" aria-valuenow={updateProgress} aria-valuemin={0} aria-valuemax={100}>
-            <div className="update-progress-bar" style={{ width: `${updateProgress}%` }} />
-          </div>
-        ) : null}
-        {updateMessage ? <div className="update-status">{updateMessage}</div> : null}
-        </div>
       </SettingsRow>
     </>
   )
