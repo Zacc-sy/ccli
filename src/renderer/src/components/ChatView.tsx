@@ -9,9 +9,16 @@ import {
   ListTodo,
   Loader2,
   RefreshCw,
+  Target,
   Undo2
 } from 'lucide-react'
-import type { CodexModel, CodexStatus, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
+import type {
+  CodexModel,
+  CodexStatus,
+  ModelProviderSummary,
+  SkillMetadata,
+  ThreadGoalInfo
+} from '@shared/protocol'
 import type {
   ComposerAttachment,
   ComposerMention,
@@ -35,6 +42,7 @@ const DRAFT_ID = '__draft__'
 
 interface ChatViewProps {
   threadState: UiThreadState
+  goal: ThreadGoalInfo | null
   config: SessionConfig
   models: CodexModel[]
   providers: ModelProviderSummary[]
@@ -66,6 +74,7 @@ interface ChatViewProps {
   }>) => void
   onRemoveTextAttachment: (id: string) => void
   onError: (message: string) => void
+  onSetGoal: (objective: string) => void
   onRevertTurn: (turnId: string) => void
   onSend: () => void
   onStop: () => void
@@ -189,6 +198,7 @@ function TurnView({
 
 export function ChatView({
   threadState,
+  goal,
   config,
   models,
   providers,
@@ -215,6 +225,7 @@ export function ChatView({
   onAddTextAttachments,
   onRemoveTextAttachment,
   onError,
+  onSetGoal,
   onRevertTurn,
   onSend,
   onStop,
@@ -309,6 +320,36 @@ export function ChatView({
             </button>
           </div>
         </header>
+      ) : null}
+
+      {!isDraft ? (
+        <div className="thread-goal-banner">
+          <Target size={13} />
+          {goal ? (
+            <>
+              <span className="thread-goal-text">{goal.objective}</span>
+              <span className="thread-goal-status">{goal.status}</span>
+              {goal.tokenBudget ? (
+                <span className="thread-goal-usage">
+                  {formatTokens(goal.tokensUsed)} / {formatTokens(goal.tokenBudget)}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="thread-goal-empty">未设置会话目标</span>
+          )}
+          <button
+            type="button"
+            className="thread-goal-edit"
+            onClick={() => {
+              const next = window.prompt('设置会话目标（留空清除）', goal?.objective ?? '')
+              if (next === null) return
+              onSetGoal(next)
+            }}
+          >
+            {goal ? '编辑' : '设置目标'}
+          </button>
+        </div>
       ) : null}
 
       {!connected && hasContent ? (

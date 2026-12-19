@@ -1089,6 +1089,50 @@ a {
   white-space: nowrap;
 }
 
+.thread-goal-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 24px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.thread-goal-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.thread-goal-status,
+.thread-goal-usage {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+.thread-goal-empty {
+  flex: 1;
+  color: var(--text-faint);
+}
+
+.thread-goal-edit {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
 .chat-connection-banner {
   display: flex;
   align-items: center;

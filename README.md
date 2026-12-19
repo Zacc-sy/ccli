@@ -12,16 +12,26 @@ codex app-server --listen stdio://
 
 ## 功能
 
-- 多会话：会话列表、搜索、新建、切换、置顶、归档、删除
+- 多会话：会话列表、搜索、新建、切换、重命名、置顶、归档/取消归档、删除、压缩上下文、分支、单轮回滚
 - 项目管理：新建项目（选择文件夹）、项目内新建会话、右键归档/删除项目及其会话
 - 多模型供应商：自动发现 `~/.codex/*.config.toml` 配置 Profile（GLM / DeepSeek / Kimi / OpenAI 等）
 - 完整设置页：左侧分类导航 + 右侧详情，可配置供应商、链接、模型列表、思考强度、Profile、连接与工作目录
 - 插件管理（设置 → 插件）：已安装 / 插件市场 / 技能 / Hooks / MCP 服务器；插件市场直连 Codex 的 `openai-curated-remote` 远程目录（两万余个插件），支持实时搜索、按市场筛选、安装、卸载、市场增删与技能启停
+- MCP 配置：列出、添加（stdio / Streamable HTTP）、移除并热重载 MCP 服务器
+- 输入：图片附件（选择 / 粘贴 / 拖拽）、文档与代码附件（PDF / Word / 文本 / 代码，自动抽取文本）、`/` 技能菜单、`@` 文件提及
+- 工作区：终端（PTY）、页面 webview、文件树与编辑保存、幻灯片文本提取
 - 流式对话：助手消息、思考过程、执行计划、Token 用量
 - 工具可视化：终端命令、文件修改（diff）、MCP 工具、网络搜索、图像生成
 - 会话配置：供应商 / 模型号 / 思考强度三个下拉控件，沙箱模式与审批策略
 - 审批弹窗：命令执行、文件修改、额外权限、用户输入问答、MCP elicitation、旧版审批
+- 会话目标：设置 / 清除当前会话目标，并在会话顶部显示状态与 Token 预算
+- 快捷键：`Cmd/Ctrl + T/N` 新会话、`K` 搜索、`,` 设置、`B` 侧栏、`W` 关闭工作区、`Esc` 关闭浮层
+- 系统集成：托盘菜单、多窗口、后台任务完成通知、DeepSeek Harness 交接按钮
 - 安全设计：渲染进程沙箱、CSP、IPC 来源校验、RPC 方法白名单与参数归一化、审批响应校验
+
+## 与 DeepSeek Harness 的关系
+
+ccli-dsh 是 **Codex CLI 的桌面客户端**，通过 `codex app-server` 的 JSON-RPC 协议工作。DeepSeek Harness 使用独立的 ACP（Agent Client Protocol）运行时与插件体系，两者协议不兼容；ccli-dsh 不能直接运行 DSH bundle / DSH 插件。设置 → 关于中提供「在 DSH 中打开」按钮，可把当前项目交给本机的 DeepSeek Harness。
 
 ## 快速开始
 

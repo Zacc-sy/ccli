@@ -417,6 +417,29 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       return clean
     }
+    case 'thread/goal/get': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/goal/clear': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/goal/set': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      if (params.objective === null) {
+        clean.objective = null
+      } else {
+        const objective = optionalString(params.objective, '目标', 2000)
+        if (objective) clean.objective = objective
+      }
+      if (params.status === 'active' || params.status === 'paused' || params.status === 'complete') {
+        clean.status = params.status
+      }
+      const tokenBudget = optionalPositiveInteger(params.tokenBudget, 'Token 预算', 100_000_000)
+      if (tokenBudget !== undefined) clean.tokenBudget = tokenBudget
+      return clean
+    }
     case 'thread/revert': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       clean.beforeTurnId = requiredString(params.beforeTurnId, '回滚轮次', 256)

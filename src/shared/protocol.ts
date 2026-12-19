@@ -465,6 +465,13 @@ export interface ThreadResumeResponse {
   reasoningEffort?: string | null
 }
 
+export interface ThreadGoalInfo {
+  objective: string
+  status: string
+  tokensUsed: number
+  tokenBudget?: number | null
+}
+
 export type AllowedRpcMethod =
   | 'model/list'
   | 'modelProvider/list'
@@ -479,6 +486,9 @@ export type AllowedRpcMethod =
   | 'thread/archive'
   | 'thread/unarchive'
   | 'thread/compact/start'
+  | 'thread/goal/get'
+  | 'thread/goal/set'
+  | 'thread/goal/clear'
   | 'thread/revert'
   | 'review/start'
   | 'thread/delete'
@@ -554,6 +564,9 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/archive',
   'thread/unarchive',
   'thread/compact/start',
+  'thread/goal/get',
+  'thread/goal/set',
+  'thread/goal/clear',
   'thread/revert',
   'review/start',
   'thread/delete',

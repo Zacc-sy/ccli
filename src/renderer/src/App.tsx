@@ -14,6 +14,7 @@ import type {
   SkillMetadata,
   SkillsListResponse,
   ThreadListResponse,
+  ThreadGoalInfo,
   ThreadResumeResponse,
   ThreadSummary,
   TurnStartResponse
@@ -123,6 +124,7 @@ export function App(): JSX.Element {
   const [mentionFiles, setMentionFiles] = useState<ComposerMention[]>([])
   const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([])
   const [textAttachments, setTextAttachments] = useState<ComposerTextAttachment[]>([])
+  const [threadGoal, setThreadGoal] = useState<ThreadGoalInfo | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -208,6 +210,18 @@ export function App(): JSX.Element {
       setArchivedThreads(unique)
     } catch {
       // Archived list is best-effort.
+    }
+  }, [])
+
+  const refreshGoal = useCallback(async (threadId: string): Promise<void> => {
+    try {
+      const response = await window.ccli.rpc<{ goal?: ThreadGoalInfo | null }>(
+        'thread/goal/get',
+        { threadId }
+      )
+      setThreadGoal(response?.goal ?? null)
+    } catch {
+      setThreadGoal(null)
     }
   }, [])
 
@@ -621,6 +635,7 @@ export function App(): JSX.Element {
         })
         const next = normalizeResumeResponse(response)
         setThreadState(next)
+        void refreshGoal(threadId)
         setCurrentThreadId(threadId)
         threadIdRef.current = threadId
         pendingTurnIdRef.current = null
@@ -640,18 +655,41 @@ export function App(): JSX.Element {
         setLoadingThreadId(null)
       }
     },
-    [currentThreadId, models, defaultCwd, addToast]
+    [currentThreadId, models, defaultCwd, addToast, refreshGoal]
   )
 
   const handleNewThread = useCallback((): void => {
     setCurrentThreadId(null)
     threadIdRef.current = null
+    setThreadGoal(null)
     pendingTurnIdRef.current = null
     setThreadState(
       createEmptyThreadState(DRAFT_ID, config.cwd, config.model, config.modelProvider)
     )
     setComposerValue('')
   }, [config.cwd, config.model, config.modelProvider])
+
+  const handleSetGoal = useCallback(
+    async (objective: string): Promise<void> => {
+      if (!currentThreadId) return
+      try {
+        if (objective) {
+          await window.ccli.rpc('thread/goal/set', {
+            threadId: currentThreadId,
+            objective,
+            status: 'active'
+          })
+        } else {
+          await window.ccli.rpc('thread/goal/clear', { threadId: currentThreadId })
+        }
+        await refreshGoal(currentThreadId)
+        addToast(objective ? '已设置会话目标' : '已清除会话目标')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, refreshGoal, addToast]
+  )
 
   const handleChooseCwd = useCallback(async (): Promise<void> => {
     try {
@@ -1258,6 +1296,7 @@ export function App(): JSX.Element {
       />
       <ChatView
         threadState={threadState}
+        goal={threadGoal}
         config={config}
         models={models}
         providers={providers}
@@ -1284,6 +1323,7 @@ export function App(): JSX.Element {
         onAddTextAttachments={addTextAttachments}
         onRemoveTextAttachment={removeTextAttachment}
         onError={addToast}
+        onSetGoal={(objective) => void handleSetGoal(objective)}
         onRevertTurn={(turnId) => void handleRevertTurn(turnId)}
         onSend={() =>
           void handleSend(
