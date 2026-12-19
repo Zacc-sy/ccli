@@ -55,6 +55,48 @@ npm run package:mac  # 打包 macOS 目录版（输出 release/）
 CODEX_SMOKE=1 npm run test:codex
 ```
 
+## 更新与维护
+
+ccli 的底层是本机 Codex CLI，不是 Codex 桌面版，也不是 DeepSeek Harness 运行时。更新分三类：
+
+### 1. 更新 Codex CLI
+
+ccli 每次启动都会调用本机的 `codex`。更新 CLI 后重启 ccli 即可：
+
+```bash
+npm install -g @openai/codex@latest
+```
+
+当前安装路径是 `/opt/homebrew/bin/codex`（npm 全局包）。如果以后改用 Homebrew 管理，则用 `brew upgrade codex`。
+
+### 2. 更新 ccli 本身
+
+项目没有公共发布源，更新方式是重新构建并替换 `/Applications/ccli.app`：
+
+```bash
+npm run update:local
+```
+
+该脚本会依次执行：拉取代码（如果有 git remote）→ 安装依赖 → 类型检查 → 单元测试 → 构建 → 打包 → 备份旧 App → 安装到 `/Applications` → 启动。
+
+也可以手动执行：
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run package:mac
+ditto release/mac-arm64/ccli.app /Applications/ccli.app
+```
+
+### 3. DeepSeek Harness 更新
+
+DSH 更新不影响 ccli 的运行。ccli 不加载 DSH 运行时，只在设置 → 关于中提供「在 DSH 中打开」的项目交接按钮。
+
+### 4. 什么情况下需要改 ccli 代码
+
+只有 Codex app-server 协议发生破坏性变化时才需要改代码。当前使用的是 v2 协议，正常的小版本升级不需要改 ccli。
+
 ## 目录结构
 
 ```

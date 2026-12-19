@@ -16,7 +16,8 @@
     "test:codex": "CODEX_SMOKE=1 vitest run tests/codex-smoke.test.ts",
     "icons": "python3 scripts/generate-icon.py && python3 scripts/make-icns.py",
     "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir --arm64",
-    "package": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir"
+    "package": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
+    "update:local": "bash scripts/update-local.sh"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
