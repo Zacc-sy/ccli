@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ChevronDown,
   Cpu,
+  File,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -14,7 +15,12 @@ import {
 } from 'lucide-react'
 import type { JSX, KeyboardEvent } from 'react'
 import type { CodexModel, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
-import type { ComposerAttachment, ComposerSkill, SessionConfig } from '../types'
+import type {
+  ComposerAttachment,
+  ComposerMention,
+  ComposerSkill,
+  SessionConfig
+} from '../types'
 import { getBaseName, reasoningEffortLabel } from '../lib/format'
 import {
   effortOptionsForModel,
@@ -29,6 +35,8 @@ interface ComposerProps {
   attachments: ComposerAttachment[]
   skills: SkillMetadata[]
   selectedSkills: ComposerSkill[]
+  mentionFiles: ComposerMention[]
+  selectedMentions: ComposerMention[]
   onChange: (value: string) => void
   onSend: () => void
   onStop: () => void
@@ -36,6 +44,8 @@ interface ComposerProps {
   onRemoveAttachment: (id: string) => void
   onAddSkill: (skill: ComposerSkill) => void
   onRemoveSkill: (path: string) => void
+  onAddMention: (mention: ComposerMention) => void
+  onRemoveMention: (path: string) => void
   busy: boolean
   connected: boolean
   switching: boolean
@@ -78,6 +88,8 @@ export function Composer({
   attachments,
   skills,
   selectedSkills,
+  mentionFiles,
+  selectedMentions,
   onChange,
   onSend,
   onStop,
@@ -85,6 +97,8 @@ export function Composer({
   onRemoveAttachment,
   onAddSkill,
   onRemoveSkill,
+  onAddMention,
+  onRemoveMention,
   busy,
   connected,
   switching,
@@ -160,10 +174,23 @@ export function Composer({
     : []
   const skillMenuOpen =
     value.startsWith('/') && !value.includes('\n') && matchingSkills.length > 0
+  const mentionMatch = value.match(/@([^\s@]*)$/)
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : ''
+  const mentionMenuOpen = Boolean(mentionMatch) && !value.includes('\n')
+  const matchingMentions = mentionMenuOpen
+    ? mentionFiles
+        .filter(
+          (entry) => !mentionQuery || entry.name.toLowerCase().includes(mentionQuery)
+        )
+        .slice(0, 8)
+    : []
   const canSend =
     connected &&
     !inputDisabled &&
-    (value.trim().length > 0 || attachments.length > 0 || selectedSkills.length > 0)
+    (value.trim().length > 0 ||
+      attachments.length > 0 ||
+      selectedSkills.length > 0 ||
+      selectedMentions.length > 0)
   const placeholder = switching
     ? '正在载入会话…'
     : !connected
@@ -176,6 +203,11 @@ export function Composer({
     if (event.key !== 'Enter' || event.shiftKey) return
     if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) return
     event.preventDefault()
+    if (mentionMenuOpen && matchingMentions.length > 0) {
+      onAddMention(matchingMentions[0])
+      onChange(value.replace(/@[^\s@]*$/, ''))
+      return
+    }
     if (skillMenuOpen) {
       const first = matchingSkills[0]
       onAddSkill({
@@ -331,6 +363,30 @@ export function Composer({
           </div>
         ) : null}
 
+        {mentionMenuOpen && matchingMentions.length > 0 ? (
+          <div className="composer-skill-menu" role="listbox" aria-label="文件提及">
+            {matchingMentions.map((entry) => (
+              <button
+                type="button"
+                key={entry.path}
+                className="composer-skill-option"
+                role="option"
+                aria-selected={false}
+                onClick={() => {
+                  onAddMention(entry)
+                  onChange(value.replace(/@[^\s@]*$/, ''))
+                }}
+              >
+                <span className="composer-mention-name">
+                  {entry.isDirectory ? <Folder size={12} /> : <File size={12} />}
+                  <span className="composer-skill-name">{entry.name}</span>
+                </span>
+                <span className="composer-skill-desc">{entry.path}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {selectedSkills.length > 0 ? (
           <div className="composer-skills">
             {selectedSkills.map((skill) => (
@@ -342,6 +398,29 @@ export function Composer({
                   className="composer-skill-remove"
                   onClick={() => onRemoveSkill(skill.path)}
                   aria-label={`移除技能 ${skill.name}`}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        {selectedMentions.length > 0 ? (
+          <div className="composer-skills">
+            {selectedMentions.map((entry) => (
+              <span
+                className="composer-skill-chip composer-mention-chip"
+                key={entry.path}
+                title={entry.path}
+              >
+                {entry.isDirectory ? <Folder size={11} /> : <File size={11} />}
+                <span>{entry.name}</span>
+                <button
+                  type="button"
+                  className="composer-skill-remove"
+                  onClick={() => onRemoveMention(entry.path)}
+                  aria-label={`移除提及 ${entry.name}`}
                 >
                   <X size={10} />
                 </button>

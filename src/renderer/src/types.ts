@@ -27,3 +27,9 @@ export interface ComposerSkill {
   path: string
   description: string
 }
+
+export interface ComposerMention {
+  name: string
+  path: string
+  isDirectory?: boolean
+}

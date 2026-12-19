@@ -224,8 +224,17 @@ function normalizeInput(raw: unknown): Array<Record<string, unknown>> {
       inputs.push({ type: 'skill', name, path })
       continue
     }
+    if (entry.type === 'mention') {
+      const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+      const path = optionalAbsolutePath(entry.path, '提及路径')
+      if (!name || !path) {
+        throw new Error('提及路径无效')
+      }
+      inputs.push({ type: 'mention', name, path })
+      continue
+    }
     if (entry.type !== 'text' || typeof entry.text !== 'string') {
-      throw new Error('当前界面只支持文本、图片、技能消息')
+      throw new Error('当前界面只支持文本、图片、技能、文件提及消息')
     }
     const text = entry.text
     if (!text.trim()) {
@@ -406,6 +415,11 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     }
     case 'thread/compact/start': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/revert': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      clean.beforeTurnId = requiredString(params.beforeTurnId, '回滚轮次', 256)
       return clean
     }
     case 'review/start': {

@@ -7,6 +7,7 @@ import type {
   CodexNotification,
   CodexProfileInfo,
   CodexStatus,
+  FsReadDirectoryResponse,
   ModelConfigPatch,
   ModelProviderSummary,
   ServerRequest,
@@ -23,7 +24,13 @@ import { ChatView } from './components/ChatView'
 import { SettingsModal, type SettingsSection } from './components/SettingsModal'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import { Sidebar } from './components/Sidebar'
-import type { ComposerAttachment, ComposerSkill, GlobalNotice, SessionConfig } from './types'
+import type {
+  ComposerAttachment,
+  ComposerMention,
+  ComposerSkill,
+  GlobalNotice,
+  SessionConfig
+} from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
 import {
   buildInitialConfig,
@@ -112,6 +119,8 @@ export function App(): JSX.Element {
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [selectedSkills, setSelectedSkills] = useState<ComposerSkill[]>([])
   const [skills, setSkills] = useState<SkillMetadata[]>([])
+  const [mentionFiles, setMentionFiles] = useState<ComposerMention[]>([])
+  const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([])
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -259,6 +268,32 @@ export function App(): JSX.Element {
   }, [config.cwd])
 
   useEffect(() => {
+    if (!config.cwd) return
+    let disposed = false
+    const root = config.cwd.replace(/\/$/, '')
+    void window.ccli
+      .rpc<FsReadDirectoryResponse>('fs/readDirectory', { path: config.cwd })
+      .then((response) => {
+        if (disposed) return
+        const entries = Array.isArray(response?.entries) ? response.entries : []
+        setMentionFiles(
+          entries
+            .filter((entry) => entry.isFile || entry.isDirectory)
+            .slice(0, 200)
+            .map((entry) => ({
+              name: entry.fileName,
+              path: `${root}/${entry.fileName}`,
+              isDirectory: entry.isDirectory
+            }))
+        )
+      })
+      .catch(() => undefined)
+    return () => {
+      disposed = true
+    }
+  }, [config.cwd])
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? '1' : '0')
     } catch {
@@ -371,14 +406,25 @@ export function App(): JSX.Element {
     setSelectedSkills((previous) => previous.filter((entry) => entry.path !== path))
   }, [])
 
+  const addMention = useCallback((mention: ComposerMention): void => {
+    setSelectedMentions((previous) =>
+      previous.some((entry) => entry.path === mention.path) ? previous : [...previous, mention]
+    )
+  }, [])
+
+  const removeMention = useCallback((path: string): void => {
+    setSelectedMentions((previous) => previous.filter((entry) => entry.path !== path))
+  }, [])
+
   const handleSend = useCallback(
     async (
       rawText: string,
       files: ComposerAttachment[] = [],
-      skillInputs: ComposerSkill[] = []
+      skillInputs: ComposerSkill[] = [],
+      mentionInputs: ComposerMention[] = []
     ): Promise<void> => {
       const text = rawText.trim()
-      if (!text && files.length === 0 && skillInputs.length === 0) return
+      if (!text && files.length === 0 && skillInputs.length === 0 && mentionInputs.length === 0) return
       if (status.state !== 'connected') {
         addToast('ccli 尚未连接，请先连接后再发送。', 'warning')
         return
@@ -398,6 +444,9 @@ export function App(): JSX.Element {
       for (const skill of skillInputs) {
         input.push({ type: 'skill', name: skill.name, path: skill.path })
       }
+      for (const mention of mentionInputs) {
+        input.push({ type: 'mention', name: mention.name, path: mention.path })
+      }
       const activeTurn = getActiveTurn(state)
 
       if (text) setComposerValue('')
@@ -416,6 +465,7 @@ export function App(): JSX.Element {
           })
           setAttachments([])
           setSelectedSkills([])
+          setSelectedMentions([])
         } catch (error) {
           setThreadState((previous) =>
             removeOptimisticUserMessage(previous, activeTurn.id, clientId)
@@ -480,6 +530,7 @@ export function App(): JSX.Element {
         void refreshThreads()
         setAttachments([])
         setSelectedSkills([])
+        setSelectedMentions([])
       } catch (error) {
         pendingTurnIdRef.current = null
         setThreadState((previous) => {
@@ -517,8 +568,8 @@ export function App(): JSX.Element {
   }, [threadState, addToast])
 
   const handleSelectThread = useCallback(
-    async (threadId: string): Promise<void> => {
-      if (threadId === currentThreadId) return
+    async (threadId: string, force = false): Promise<void> => {
+      if (!force && threadId === currentThreadId) return
       setSwitching(true)
       setLoadingThreadId(threadId)
       try {
@@ -679,7 +730,7 @@ export function App(): JSX.Element {
         await window.ccli.rpc('thread/compact/start', { threadId })
         addToast('已开始压缩上下文')
         if (currentThreadId === threadId) {
-          await handleSelectThread(threadId)
+          await handleSelectThread(threadId, true)
         }
         void refreshThreads()
       } catch (error) {
@@ -727,6 +778,24 @@ export function App(): JSX.Element {
         if (currentThreadId !== threadId) {
           await handleSelectThread(threadId)
         }
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, handleSelectThread, addToast]
+  )
+
+  const handleRevertTurn = useCallback(
+    async (turnId: string): Promise<void> => {
+      if (!currentThreadId) return
+      try {
+        const threadId = currentThreadId
+        await window.ccli.rpc('thread/revert', {
+          threadId,
+          beforeTurnId: turnId
+        })
+        await handleSelectThread(threadId, true)
+        addToast('已回滚到所选轮次之前')
       } catch (error) {
         addToast(errorMessage(error), 'error')
       }
@@ -1155,6 +1224,8 @@ export function App(): JSX.Element {
         attachments={attachments}
         skills={skills}
         selectedSkills={selectedSkills}
+        mentionFiles={mentionFiles}
+        selectedMentions={selectedMentions}
         reconnecting={reconnecting}
         switching={switching}
         submitting={submitting}
@@ -1164,7 +1235,12 @@ export function App(): JSX.Element {
         onRemoveAttachment={removeAttachment}
         onAddSkill={addSkill}
         onRemoveSkill={removeSkill}
-        onSend={() => void handleSend(composerValue, attachments, selectedSkills)}
+        onAddMention={addMention}
+        onRemoveMention={removeMention}
+        onRevertTurn={(turnId) => void handleRevertTurn(turnId)}
+        onSend={() =>
+          void handleSend(composerValue, attachments, selectedSkills, selectedMentions)
+        }
         onStop={() => void handleStop()}
         onReconnect={() => void handleReconnect()}
         onOpenSettings={() => openSettings('model')}

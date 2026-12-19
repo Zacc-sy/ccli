@@ -1518,6 +1518,37 @@ a {
   color: var(--text-faint);
 }
 
+.turn-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.turn-group:hover .turn-actions {
+  opacity: 1;
+}
+
+.turn-revert-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.turn-revert-button:hover {
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+}
+
 .thread-notice {
   display: flex;
   align-items: flex-start;
@@ -2078,6 +2109,12 @@ a {
   color: var(--text);
 }
 
+.composer-mention-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .composer-skill-desc {
   max-width: 100%;
   overflow: hidden;
@@ -2105,6 +2142,12 @@ a {
   color: var(--primary);
   font-size: 11px;
   font-weight: 500;
+}
+
+.composer-mention-chip {
+  border-color: #dfe7f5;
+  background: #f3f7fd;
+  color: #3c5a7a;
 }
 
 .composer-skill-remove {

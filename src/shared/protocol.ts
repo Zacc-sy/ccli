@@ -479,6 +479,7 @@ export type AllowedRpcMethod =
   | 'thread/archive'
   | 'thread/unarchive'
   | 'thread/compact/start'
+  | 'thread/revert'
   | 'review/start'
   | 'thread/delete'
   | 'plugin/list'
@@ -551,6 +552,7 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/archive',
   'thread/unarchive',
   'thread/compact/start',
+  'thread/revert',
   'review/start',
   'thread/delete',
   'plugin/list',

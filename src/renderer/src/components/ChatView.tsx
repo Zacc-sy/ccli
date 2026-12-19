@@ -8,10 +8,11 @@ import {
   FolderOpen,
   ListTodo,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  Undo2
 } from 'lucide-react'
 import type { CodexModel, CodexStatus, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
-import type { ComposerAttachment, ComposerSkill, SessionConfig } from '../types'
+import type { ComposerAttachment, ComposerMention, ComposerSkill, SessionConfig } from '../types'
 import { formatTokens, isThreadBusy, planStatusLabel } from '../lib/format'
 import {
   getActiveTurn,
@@ -37,6 +38,8 @@ interface ChatViewProps {
   attachments: ComposerAttachment[]
   skills: SkillMetadata[]
   selectedSkills: ComposerSkill[]
+  mentionFiles: ComposerMention[]
+  selectedMentions: ComposerMention[]
   reconnecting: boolean
   switching: boolean
   submitting: boolean
@@ -46,6 +49,9 @@ interface ChatViewProps {
   onRemoveAttachment: (id: string) => void
   onAddSkill: (skill: ComposerSkill) => void
   onRemoveSkill: (path: string) => void
+  onAddMention: (mention: ComposerMention) => void
+  onRemoveMention: (path: string) => void
+  onRevertTurn: (turnId: string) => void
   onSend: () => void
   onStop: () => void
   onReconnect: () => void
@@ -65,10 +71,12 @@ function planStepTone(status: string): 'done' | 'active' | 'pending' {
 
 function TurnView({
   turn,
-  activeTurnId
+  activeTurnId,
+  onRevert
 }: {
   turn: UiTurnState
   activeTurnId: string | null
+  onRevert: (turnId: string) => void
 }): JSX.Element {
   const active = activeTurnId === turn.id
   const plan = Array.isArray(turn.plan) ? turn.plan : []
@@ -147,6 +155,19 @@ function TurnView({
       {!active && turn.status === 'failed' && !turn.error ? (
         <div className="turn-muted-note">本轮任务执行失败</div>
       ) : null}
+      {!active && turn.status !== 'inProgress' ? (
+        <div className="turn-actions">
+          <button
+            type="button"
+            className="turn-revert-button"
+            onClick={() => onRevert(turn.id)}
+            title="回滚到此轮之前（保留之前的对话）"
+          >
+            <Undo2 size={12} />
+            <span>回滚到此轮</span>
+          </button>
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -162,6 +183,8 @@ export function ChatView({
   attachments,
   skills,
   selectedSkills,
+  mentionFiles,
+  selectedMentions,
   reconnecting,
   switching,
   submitting,
@@ -171,6 +194,9 @@ export function ChatView({
   onRemoveAttachment,
   onAddSkill,
   onRemoveSkill,
+  onAddMention,
+  onRemoveMention,
+  onRevertTurn,
   onSend,
   onStop,
   onReconnect,
@@ -290,7 +316,12 @@ export function ChatView({
           {hasContent ? (
             <>
               {threadState.turns.map((turn) => (
-                <TurnView key={turn.id} turn={turn} activeTurnId={threadState.activeTurnId} />
+                <TurnView
+                  key={turn.id}
+                  turn={turn}
+                  activeTurnId={threadState.activeTurnId}
+                  onRevert={onRevertTurn}
+                />
               ))}
 
               {threadState.notices.map((notice) => (
@@ -324,6 +355,8 @@ export function ChatView({
         attachments={attachments}
         skills={skills}
         selectedSkills={selectedSkills}
+        mentionFiles={mentionFiles}
+        selectedMentions={selectedMentions}
         onChange={onComposerChange}
         onSend={onSend}
         onStop={onStop}
@@ -331,6 +364,8 @@ export function ChatView({
         onRemoveAttachment={onRemoveAttachment}
         onAddSkill={onAddSkill}
         onRemoveSkill={onRemoveSkill}
+        onAddMention={onAddMention}
+        onRemoveMention={onRemoveMention}
         busy={busy}
         connected={connected}
         switching={switching}
