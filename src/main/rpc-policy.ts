@@ -386,6 +386,33 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       clean.includeTurns = true
       return clean
     }
+    case 'thread/turns/list': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      const limit = optionalPositiveInteger(params.limit, '数量', 200)
+      const cursor = optionalString(params.cursor, 'cursor', 1024)
+      if (limit !== undefined) clean.limit = limit
+      if (cursor) clean.cursor = cursor
+      if (params.sortDirection === 'asc' || params.sortDirection === 'desc') {
+        clean.sortDirection = params.sortDirection
+      }
+      if (params.itemsView === 'full' || params.itemsView === 'summary') {
+        clean.itemsView = params.itemsView
+      }
+      return clean
+    }
+    case 'thread/items/list': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      const turnId = optionalString(params.turnId, 'turnId', 256)
+      const limit = optionalPositiveInteger(params.limit, '数量', 200)
+      const cursor = optionalString(params.cursor, 'cursor', 1024)
+      if (turnId) clean.turnId = turnId
+      if (limit !== undefined) clean.limit = limit
+      if (cursor) clean.cursor = cursor
+      if (params.sortDirection === 'asc' || params.sortDirection === 'desc') {
+        clean.sortDirection = params.sortDirection
+      }
+      return clean
+    }
     case 'thread/fork': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       const cwd = optionalAbsolutePath(params.cwd, '工作目录')

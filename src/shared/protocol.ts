@@ -467,6 +467,19 @@ export interface ThreadListResponse {
   readStates?: unknown
 }
 
+export interface ThreadTurnsListResponse {
+  data: TurnSnapshot[]
+  nextCursor?: string | null
+  backwardsCursor?: string | null
+  itemsRevision?: string | null
+}
+
+export interface ThreadItemsListResponse {
+  data: Array<{ item: ThreadItem; turnId: string }>
+  nextCursor?: string | null
+  backwardsCursor?: string | null
+}
+
 export interface TurnStartResponse {
   turn: { id: string; [key: string]: unknown }
 }
@@ -498,6 +511,8 @@ export type AllowedRpcMethod =
   | 'thread/resume'
   | 'thread/fork'
   | 'thread/read'
+  | 'thread/turns/list'
+  | 'thread/items/list'
   | 'thread/name/set'
   | 'thread/archive'
   | 'thread/unarchive'
@@ -577,6 +592,8 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/resume',
   'thread/fork',
   'thread/read',
+  'thread/turns/list',
+  'thread/items/list',
   'thread/name/set',
   'thread/archive',
   'thread/unarchive',

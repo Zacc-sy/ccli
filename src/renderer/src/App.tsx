@@ -14,6 +14,7 @@ import type {
   SkillMetadata,
   SkillsListResponse,
   ThreadListResponse,
+  ThreadTurnsListResponse,
   ThreadGoalInfo,
   ThreadResumeResponse,
   ThreadSummary,
@@ -47,6 +48,7 @@ import {
   getActiveTurn,
   getThreadTitle,
   migrateOptimisticTurn,
+  normalizeTurn,
   normalizeResumeResponse,
   removeOptimisticUserMessage,
   removeTurn,
@@ -634,7 +636,19 @@ export function App(): JSX.Element {
         const response = await window.ccli.rpc<ThreadResumeResponse>('thread/resume', {
           threadId
         })
-        const next = normalizeResumeResponse(response)
+        let next = normalizeResumeResponse(response)
+        if (next.turns.length === 0) {
+          const turnsResponse = await window.ccli.rpc<ThreadTurnsListResponse>(
+            'thread/turns/list',
+            { threadId, limit: 100, sortDirection: 'asc', itemsView: 'full' }
+          )
+          const rawTurns = Array.isArray(turnsResponse?.data) ? turnsResponse.data : []
+          if (rawTurns.length > 0) {
+            const turns = rawTurns.map(normalizeTurn)
+            const active = [...turns].reverse().find((turn) => turn.status === 'inProgress')
+            next = { ...next, turns, activeTurnId: active?.id ?? null }
+          }
+        }
         setThreadState(next)
         void refreshGoal(threadId)
         setCurrentThreadId(threadId)

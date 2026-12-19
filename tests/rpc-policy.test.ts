@@ -108,6 +108,40 @@ describe('validateRpcCall — goals, review, MCP reload', () => {
   })
 })
 
+describe('validateRpcCall — paginated history', () => {
+  it('validates turns list', () => {
+    expect(
+      validateRpcCall('thread/turns/list', {
+        threadId: 't1',
+        limit: 100,
+        sortDirection: 'asc',
+        itemsView: 'full'
+      })
+    ).toEqual({
+      threadId: 't1',
+      limit: 100,
+      sortDirection: 'asc',
+      itemsView: 'full'
+    })
+  })
+
+  it('validates items list', () => {
+    expect(
+      validateRpcCall('thread/items/list', {
+        threadId: 't1',
+        turnId: 'turn-1',
+        limit: 100,
+        sortDirection: 'desc'
+      })
+    ).toEqual({
+      threadId: 't1',
+      turnId: 'turn-1',
+      limit: 100,
+      sortDirection: 'desc'
+    })
+  })
+})
+
 describe('validateRpcCall — thread/start', () => {
   it('keeps only supported fields and validates enums', () => {
     const result = validateRpcCall('thread/start', {

@@ -150,7 +150,7 @@ function cloneItem(raw: ThreadItem): UiItemState {
   return item
 }
 
-function normalizeTurn(raw: TurnSnapshot): UiTurnState {
+export function normalizeTurn(raw: TurnSnapshot): UiTurnState {
   const items = Array.isArray(raw.items) ? raw.items.map(cloneItem) : []
   return {
     ...raw,
