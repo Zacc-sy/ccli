@@ -130,6 +130,7 @@ interface SettingsModalProps {
   onSaveModelConfig: (patch: ModelConfigPatch) => Promise<void>
   onRestoreProject: (cwd: string) => void
   onRemoveArchivedProject: (cwd: string) => void
+  onSaveUpdateUrl: (url: string) => Promise<void>
   initialSection?: SettingsSection
 }
 
@@ -192,9 +193,11 @@ export function SettingsModal({
   onSaveModelConfig,
   onRestoreProject,
   onRemoveArchivedProject,
+  onSaveUpdateUrl,
   initialSection = 'model'
 }: SettingsModalProps): JSX.Element {
   const [section, setSection] = useState<SettingsSection>(initialSection)
+  const [updateUrl, setUpdateUrl] = useState(settings.updateManifestUrl || '')
 
   useEffect(() => {
     setSection(initialSection)
@@ -554,6 +557,43 @@ export function SettingsModal({
         >
           在 DSH 中打开
         </button>
+      </SettingsRow>
+      <SettingsRow label="更新源" description="填写 update.json / latest-mac.yml 的 URL；留空则无法检查更新">
+        <div className="settings-inline-add">
+          <input
+            className="settings-control"
+            aria-label="更新源 URL"
+            value={updateUrl}
+            placeholder="https://example.com/update.json"
+            spellCheck={false}
+            onChange={(event) => setUpdateUrl(event.target.value)}
+          />
+          <button
+            type="button"
+            className="button subtle"
+            onClick={() => void onSaveUpdateUrl(updateUrl)}
+          >
+            保存
+          </button>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              void window.ccli
+                .checkUpdate()
+                .then((result) => {
+                  window.alert(
+                    result.hasUpdate
+                      ? `发现新版本 ${result.latestVersion}\n${result.notes ?? ''}`
+                      : `当前已是最新版本（${result.currentVersion}）`
+                  )
+                })
+                .catch((error) => window.alert(String(error)))
+            }}
+          >
+            检查更新
+          </button>
+        </div>
       </SettingsRow>
     </>
   )

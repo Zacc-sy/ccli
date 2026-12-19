@@ -110,6 +110,14 @@ export interface ThreadSectionListResponse {
   nextCursor?: string | null
 }
 
+export interface UpdateCheckResult {
+  hasUpdate: boolean
+  currentVersion: string
+  latestVersion: string
+  notes: string | null
+  url: string | null
+}
+
 export interface TokenUsageBreakdown {
   totalTokens: number
   inputTokens: number
@@ -156,6 +164,7 @@ export interface AppSettings {
   providerBaseUrl: Record<string, string>
   projects: string[]
   archivedProjects: string[]
+  updateManifestUrl: string
 }
 
 export interface CodexProfileInfo {
@@ -564,6 +573,7 @@ export interface CcliBridge {
   copyText(text: string): Promise<void>
   notify(title: string, body: string): Promise<void>
   openDsh(cwd: string): Promise<boolean>
+  checkUpdate(): Promise<UpdateCheckResult>
   onEvent(listener: (event: CodexBridgeEvent) => void): () => void
 }
 

@@ -245,7 +245,8 @@ async function startCodexService(): Promise<void> {
         modelOptions: {},
         providerBaseUrl: {},
         projects: [],
-        archivedProjects: []
+        archivedProjects: [],
+        updateManifestUrl: ''
       }
     }
 
@@ -668,6 +669,88 @@ async function removeMcpServer(rawName: unknown): Promise<void> {
   await runCodexCli(['mcp', 'remove', name], 30_000)
 }
 
+function compareVersions(left: string, right: string): number {
+  const parse = (value: string): number[] =>
+    value
+      .replace(/^v/, '')
+      .split(/[.\-+]/)
+      .map((part) => Number.parseInt(part, 10))
+      .filter((part) => Number.isFinite(part))
+  const a = parse(left)
+  const b = parse(right)
+  const length = Math.max(a.length, b.length)
+  for (let index = 0; index < length; index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0)
+    if (diff !== 0) return diff > 0 ? 1 : -1
+  }
+  return 0
+}
+
+async function checkForUpdates(): Promise<{
+  hasUpdate: boolean
+  currentVersion: string
+  latestVersion: string
+  notes: string | null
+  url: string | null
+}> {
+  const settings = await settingsStore.load()
+  const manifestUrl = settings.updateManifestUrl.trim()
+  if (!manifestUrl) {
+    throw new Error('未配置更新源 URL（设置 → 关于 ccli）')
+  }
+  const response = await fetch(manifestUrl, { signal: AbortSignal.timeout(10_000) })
+  if (!response.ok) {
+    throw new Error(`更新源返回 ${response.status}`)
+  }
+  const data = (await response.json()) as Record<string, unknown>
+  const latestVersion = typeof data.version === 'string' ? data.version.trim() : ''
+  if (!latestVersion) {
+    throw new Error('更新源缺少 version 字段')
+  }
+  const currentVersion = app.getVersion()
+  return {
+    hasUpdate: compareVersions(latestVersion, currentVersion) > 0,
+    currentVersion,
+    latestVersion,
+    notes: typeof data.notes === 'string' ? data.notes : null,
+    url: typeof data.url === 'string' ? data.url : null
+  }
+}
+
+async function checkForUpdatesAndNotify(): Promise<void> {
+  try {
+    const result = await checkForUpdates()
+    if (!result.hasUpdate) {
+      await dialog.showMessageBox({
+        type: 'info',
+        title: '检查更新',
+        message: '当前已是最新版本',
+        detail: `当前版本 ${result.currentVersion}`
+      })
+      return
+    }
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      title: '发现新版本',
+      message: `最新版本 ${result.latestVersion}`,
+      detail: result.notes ?? `当前版本 ${result.currentVersion}`,
+      buttons: ['打开下载页', '稍后'],
+      defaultId: 0,
+      cancelId: 1
+    })
+    if (response === 0 && result.url) {
+      void shell.openExternal(result.url)
+    }
+  } catch (error) {
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: '检查更新',
+      message: '无法检查更新',
+      detail: error instanceof Error ? error.message : String(error)
+    })
+  }
+}
+
 function registerIpcHandlers(): void {
   const bridge: Pick<
     CcliBridge,
@@ -761,6 +844,7 @@ function registerIpcHandlers(): void {
       if ('providerBaseUrl' in patch) cleanPatch.providerBaseUrl = patch.providerBaseUrl
       if ('projects' in patch) cleanPatch.projects = patch.projects
       if ('archivedProjects' in patch) cleanPatch.archivedProjects = patch.archivedProjects
+      if ('updateManifestUrl' in patch) cleanPatch.updateManifestUrl = patch.updateManifestUrl
       return settingsStore.save(cleanPatch)
     },
     openExternal: async (url: string) => {
@@ -838,6 +922,10 @@ function registerIpcHandlers(): void {
       windowsHide: true
     })
     return true
+  })
+  ipcMain.handle('ccli:check-update', async (event) => {
+    assertTrusted(event)
+    return checkForUpdates()
   })
   ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
     assertTrusted(event)
@@ -1078,6 +1166,7 @@ function buildApplicationMenu(): void {
       label: 'ccli-dsh',
       submenu: [
         { role: 'about' },
+        { label: '检查更新…', click: () => void checkForUpdatesAndNotify() },
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },

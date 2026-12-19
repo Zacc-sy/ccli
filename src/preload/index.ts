@@ -9,7 +9,8 @@ import type {
   McpServerAddInput,
   McpServerListResponse,
   PluginCatalogResponse,
-  RpcId
+  RpcId,
+  UpdateCheckResult
 } from '../shared/protocol'
 
 const bridge: CcliBridge = {
@@ -50,6 +51,8 @@ const bridge: CcliBridge = {
   notify: (title: string, body: string) =>
     ipcRenderer.invoke('ccli:notify', title, body) as Promise<void>,
   openDsh: (cwd: string) => ipcRenderer.invoke('ccli:open-dsh', cwd) as Promise<boolean>,
+  checkUpdate: () =>
+    ipcRenderer.invoke('ccli:check-update') as Promise<UpdateCheckResult>,
   onEvent: (listener: (event: CodexBridgeEvent) => void) => {
     const wrapped = (_ipcEvent: Electron.IpcRendererEvent, event: CodexBridgeEvent) => {
       listener(event)
