@@ -9,6 +9,7 @@ import {
   ListTodo,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Target,
   Undo2
 } from 'lucide-react'
@@ -75,6 +76,7 @@ interface ChatViewProps {
   onRemoveTextAttachment: (id: string) => void
   onError: (message: string) => void
   onSetGoal: (objective: string) => void
+  onReview: () => void
   onRevertTurn: (turnId: string) => void
   onSend: () => void
   onStop: () => void
@@ -226,6 +228,7 @@ export function ChatView({
   onRemoveTextAttachment,
   onError,
   onSetGoal,
+  onReview,
   onRevertTurn,
   onSend,
   onStop,
@@ -308,6 +311,15 @@ export function ChatView({
                 {contextWindow ? ` / ${formatTokens(contextWindow)}` : ''}
               </span>
             ) : null}
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onReview}
+              title="审查未提交改动"
+              aria-label="审查未提交改动"
+            >
+              <ShieldCheck size={15} />
+            </button>
             <button
               type="button"
               className="icon-button"

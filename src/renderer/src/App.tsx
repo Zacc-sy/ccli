@@ -1370,6 +1370,9 @@ export function App(): JSX.Element {
         onRemoveTextAttachment={removeTextAttachment}
         onError={addToast}
         onSetGoal={(objective) => void handleSetGoal(objective)}
+        onReview={() => {
+          if (currentThreadId) void handleReviewThread(currentThreadId)
+        }}
         onRevertTurn={(turnId) => void handleRevertTurn(turnId)}
         onSend={() =>
           void handleSend(
