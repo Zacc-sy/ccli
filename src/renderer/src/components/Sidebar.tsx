@@ -44,6 +44,9 @@ interface SidebarProps {
   onArchiveThread: (threadId: string) => void
   onDeleteThread: (threadId: string) => void
   onRenameThread: (threadId: string, name: string) => void
+  onCompactThread: (threadId: string) => void
+  onForkThread: (threadId: string) => void
+  onReviewThread: (threadId: string) => void
   projects: string[]
   onArchiveProject: (cwd: string) => void
   onDeleteProject: (cwd: string) => void
@@ -113,6 +116,9 @@ export function Sidebar({
   onArchiveThread,
   onDeleteThread,
   onRenameThread,
+  onCompactThread,
+  onForkThread,
+  onReviewThread,
   projects,
   onArchiveProject,
   onDeleteProject,
@@ -351,6 +357,39 @@ export function Sidebar({
                 }}
               >
                 {pinned ? '取消置顶' : '置顶会话'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  onCompactThread(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                压缩上下文
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  onForkThread(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                从此处分支
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="thread-menu-item"
+                onClick={() => {
+                  onReviewThread(thread.id)
+                  setOpenMenuId(null)
+                }}
+              >
+                审查未提交改动
               </button>
               <button
                 type="button"

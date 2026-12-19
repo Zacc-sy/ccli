@@ -41,6 +41,8 @@ const bridge: CcliBridge = {
     ipcRenderer.invoke('ccli:save-settings', patch) as Promise<AppSettings>,
   openExternal: (url: string) => ipcRenderer.invoke('ccli:open-external', url) as Promise<void>,
   copyText: (text: string) => ipcRenderer.invoke('ccli:copy-text', text) as Promise<void>,
+  notify: (title: string, body: string) =>
+    ipcRenderer.invoke('ccli:notify', title, body) as Promise<void>,
   onEvent: (listener: (event: CodexBridgeEvent) => void) => {
     const wrapped = (_ipcEvent: Electron.IpcRendererEvent, event: CodexBridgeEvent) => {
       listener(event)

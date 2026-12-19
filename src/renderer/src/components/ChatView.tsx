@@ -10,8 +10,8 @@ import {
   Loader2,
   RefreshCw
 } from 'lucide-react'
-import type { CodexModel, CodexStatus, ModelProviderSummary } from '@shared/protocol'
-import type { ComposerAttachment, SessionConfig } from '../types'
+import type { CodexModel, CodexStatus, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
+import type { ComposerAttachment, ComposerSkill, SessionConfig } from '../types'
 import { formatTokens, isThreadBusy, planStatusLabel } from '../lib/format'
 import {
   getActiveTurn,
@@ -35,6 +35,8 @@ interface ChatViewProps {
   status: CodexStatus
   composerValue: string
   attachments: ComposerAttachment[]
+  skills: SkillMetadata[]
+  selectedSkills: ComposerSkill[]
   reconnecting: boolean
   switching: boolean
   submitting: boolean
@@ -42,6 +44,8 @@ interface ChatViewProps {
   onComposerChange: (value: string) => void
   onAddAttachments: (items: Array<{ name: string; path: string }>) => void
   onRemoveAttachment: (id: string) => void
+  onAddSkill: (skill: ComposerSkill) => void
+  onRemoveSkill: (path: string) => void
   onSend: () => void
   onStop: () => void
   onReconnect: () => void
@@ -156,6 +160,8 @@ export function ChatView({
   status,
   composerValue,
   attachments,
+  skills,
+  selectedSkills,
   reconnecting,
   switching,
   submitting,
@@ -163,6 +169,8 @@ export function ChatView({
   onComposerChange,
   onAddAttachments,
   onRemoveAttachment,
+  onAddSkill,
+  onRemoveSkill,
   onSend,
   onStop,
   onReconnect,
@@ -314,11 +322,15 @@ export function ChatView({
       <Composer
         value={composerValue}
         attachments={attachments}
+        skills={skills}
+        selectedSkills={selectedSkills}
         onChange={onComposerChange}
         onSend={onSend}
         onStop={onStop}
         onAddAttachments={onAddAttachments}
         onRemoveAttachment={onRemoveAttachment}
+        onAddSkill={onAddSkill}
+        onRemoveSkill={onRemoveSkill}
         busy={busy}
         connected={connected}
         switching={switching}

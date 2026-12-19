@@ -8,12 +8,13 @@ import {
   FolderPlus,
   Loader2,
   Paperclip,
+  Sparkles,
   Square,
   X
 } from 'lucide-react'
 import type { JSX, KeyboardEvent } from 'react'
-import type { CodexModel, ModelProviderSummary } from '@shared/protocol'
-import type { ComposerAttachment, SessionConfig } from '../types'
+import type { CodexModel, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
+import type { ComposerAttachment, ComposerSkill, SessionConfig } from '../types'
 import { getBaseName, reasoningEffortLabel } from '../lib/format'
 import {
   effortOptionsForModel,
@@ -26,11 +27,15 @@ import { LocalImageThumb } from './LocalImageThumb'
 interface ComposerProps {
   value: string
   attachments: ComposerAttachment[]
+  skills: SkillMetadata[]
+  selectedSkills: ComposerSkill[]
   onChange: (value: string) => void
   onSend: () => void
   onStop: () => void
   onAddAttachments: (items: Array<{ name: string; path: string }>) => void
   onRemoveAttachment: (id: string) => void
+  onAddSkill: (skill: ComposerSkill) => void
+  onRemoveSkill: (path: string) => void
   busy: boolean
   connected: boolean
   switching: boolean
@@ -71,11 +76,15 @@ function readAsDataURL(file: File): Promise<string> {
 export function Composer({
   value,
   attachments,
+  skills,
+  selectedSkills,
   onChange,
   onSend,
   onStop,
   onAddAttachments,
   onRemoveAttachment,
+  onAddSkill,
+  onRemoveSkill,
   busy,
   connected,
   switching,
@@ -137,8 +146,24 @@ export function Composer({
   }, [config.cwd, projects])
 
   const inputDisabled = switching || submitting || stopping
+  const slashQuery = value.startsWith('/')
+    ? value.slice(1).split(/\s/)[0].toLowerCase()
+    : ''
+  const matchingSkills = value.startsWith('/') && !value.includes('\n')
+    ? skills
+        .filter(
+          (skill) =>
+            skill.enabled &&
+            (!slashQuery || skill.name.toLowerCase().includes(slashQuery))
+        )
+        .slice(0, 8)
+    : []
+  const skillMenuOpen =
+    value.startsWith('/') && !value.includes('\n') && matchingSkills.length > 0
   const canSend =
-    connected && !inputDisabled && (value.trim().length > 0 || attachments.length > 0)
+    connected &&
+    !inputDisabled &&
+    (value.trim().length > 0 || attachments.length > 0 || selectedSkills.length > 0)
   const placeholder = switching
     ? '正在载入会话…'
     : !connected
@@ -151,6 +176,16 @@ export function Composer({
     if (event.key !== 'Enter' || event.shiftKey) return
     if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) return
     event.preventDefault()
+    if (skillMenuOpen) {
+      const first = matchingSkills[0]
+      onAddSkill({
+        name: first.name,
+        path: first.path,
+        description: first.shortDescription || first.description || ''
+      })
+      onChange('')
+      return
+    }
     if (canSend) onSend()
   }
 
@@ -269,6 +304,52 @@ export function Composer({
           void addImageFiles(event.dataTransfer.files)
         }}
       >
+        {skillMenuOpen ? (
+          <div className="composer-skill-menu" role="listbox" aria-label="可用技能">
+            {matchingSkills.map((skill) => (
+              <button
+                type="button"
+                key={skill.path}
+                className="composer-skill-option"
+                role="option"
+                aria-selected={false}
+                onClick={() => {
+                  onAddSkill({
+                    name: skill.name,
+                    path: skill.path,
+                    description: skill.shortDescription || skill.description || ''
+                  })
+                  onChange('')
+                }}
+              >
+                <span className="composer-skill-name">{skill.name}</span>
+                <span className="composer-skill-desc">
+                  {skill.shortDescription || skill.description || skill.scope}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {selectedSkills.length > 0 ? (
+          <div className="composer-skills">
+            {selectedSkills.map((skill) => (
+              <span className="composer-skill-chip" key={skill.path} title={skill.description}>
+                <Sparkles size={11} />
+                <span>{skill.name}</span>
+                <button
+                  type="button"
+                  className="composer-skill-remove"
+                  onClick={() => onRemoveSkill(skill.path)}
+                  aria-label={`移除技能 ${skill.name}`}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
         {attachments.length > 0 ? (
           <div className="composer-attachments">
             {attachments.map((attachment) => (

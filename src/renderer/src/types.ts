@@ -21,3 +21,9 @@ export interface ComposerAttachment {
   path: string
   kind: 'image'
 }
+
+export interface ComposerSkill {
+  name: string
+  path: string
+  description: string
+}

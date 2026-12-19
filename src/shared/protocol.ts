@@ -473,10 +473,13 @@ export type AllowedRpcMethod =
   | 'thread/list'
   | 'thread/start'
   | 'thread/resume'
+  | 'thread/fork'
   | 'thread/read'
   | 'thread/name/set'
   | 'thread/archive'
   | 'thread/unarchive'
+  | 'thread/compact/start'
+  | 'review/start'
   | 'thread/delete'
   | 'plugin/list'
   | 'plugin/installed'
@@ -530,6 +533,7 @@ export interface CcliBridge {
   saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openExternal(url: string): Promise<void>
   copyText(text: string): Promise<void>
+  notify(title: string, body: string): Promise<void>
   onEvent(listener: (event: CodexBridgeEvent) => void): () => void
 }
 
@@ -541,10 +545,13 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/list',
   'thread/start',
   'thread/resume',
+  'thread/fork',
   'thread/read',
   'thread/name/set',
   'thread/archive',
   'thread/unarchive',
+  'thread/compact/start',
+  'review/start',
   'thread/delete',
   'plugin/list',
   'plugin/installed',

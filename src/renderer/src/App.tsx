@@ -10,6 +10,8 @@ import type {
   ModelConfigPatch,
   ModelProviderSummary,
   ServerRequest,
+  SkillMetadata,
+  SkillsListResponse,
   ThreadListResponse,
   ThreadResumeResponse,
   ThreadSummary,
@@ -21,7 +23,7 @@ import { ChatView } from './components/ChatView'
 import { SettingsModal, type SettingsSection } from './components/SettingsModal'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import { Sidebar } from './components/Sidebar'
-import type { ComposerAttachment, GlobalNotice, SessionConfig } from './types'
+import type { ComposerAttachment, ComposerSkill, GlobalNotice, SessionConfig } from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
 import {
   buildInitialConfig,
@@ -108,6 +110,8 @@ export function App(): JSX.Element {
   })
   const [composerValue, setComposerValue] = useState('')
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
+  const [selectedSkills, setSelectedSkills] = useState<ComposerSkill[]>([])
+  const [skills, setSkills] = useState<SkillMetadata[]>([])
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -236,6 +240,25 @@ export function App(): JSX.Element {
   }, [applyBootstrap, refreshThreads, refreshArchivedThreads, addToast])
 
   useEffect(() => {
+    let disposed = false
+    const cwds = config.cwd ? [config.cwd] : undefined
+    void window.ccli
+      .rpc<SkillsListResponse>('skills/list', { cwds })
+      .then((response) => {
+        if (disposed) return
+        const entries = Array.isArray(response?.data) ? response.data : []
+        const flat = entries.flatMap((entry) =>
+          Array.isArray(entry?.skills) ? entry.skills : []
+        )
+        setSkills(flat)
+      })
+      .catch(() => undefined)
+    return () => {
+      disposed = true
+    }
+  }, [config.cwd])
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? '1' : '0')
     } catch {
@@ -246,6 +269,11 @@ export function App(): JSX.Element {
   const handleNotification = useCallback(
     (notification: CodexNotification): void => {
       const params = notification.params as Record<string, unknown>
+      if (notification.method === 'turn/completed' && (document.hidden || !document.hasFocus())) {
+        void window.ccli
+          .notify('ccli 任务完成', '会话有新回复，点击查看')
+          .catch(() => undefined)
+      }
       if (notification.method === 'turn/started' && pendingTurnIdRef.current) {
         const turn = params.turn
         const turnId =
@@ -333,10 +361,24 @@ export function App(): JSX.Element {
     setAttachments((previous) => previous.filter((entry) => entry.id !== id))
   }, [])
 
+  const addSkill = useCallback((skill: ComposerSkill): void => {
+    setSelectedSkills((previous) =>
+      previous.some((entry) => entry.path === skill.path) ? previous : [...previous, skill]
+    )
+  }, [])
+
+  const removeSkill = useCallback((path: string): void => {
+    setSelectedSkills((previous) => previous.filter((entry) => entry.path !== path))
+  }, [])
+
   const handleSend = useCallback(
-    async (rawText: string, files: ComposerAttachment[] = []): Promise<void> => {
+    async (
+      rawText: string,
+      files: ComposerAttachment[] = [],
+      skillInputs: ComposerSkill[] = []
+    ): Promise<void> => {
       const text = rawText.trim()
-      if (!text && files.length === 0) return
+      if (!text && files.length === 0 && skillInputs.length === 0) return
       if (status.state !== 'connected') {
         addToast('ccli 尚未连接，请先连接后再发送。', 'warning')
         return
@@ -352,6 +394,9 @@ export function App(): JSX.Element {
       }
       for (const file of files) {
         input.push({ type: 'localImage', path: file.path })
+      }
+      for (const skill of skillInputs) {
+        input.push({ type: 'skill', name: skill.name, path: skill.path })
       }
       const activeTurn = getActiveTurn(state)
 
@@ -370,6 +415,7 @@ export function App(): JSX.Element {
             clientUserMessageId: clientId
           })
           setAttachments([])
+          setSelectedSkills([])
         } catch (error) {
           setThreadState((previous) =>
             removeOptimisticUserMessage(previous, activeTurn.id, clientId)
@@ -433,6 +479,7 @@ export function App(): JSX.Element {
         }
         void refreshThreads()
         setAttachments([])
+        setSelectedSkills([])
       } catch (error) {
         pendingTurnIdRef.current = null
         setThreadState((previous) => {
@@ -624,6 +671,67 @@ export function App(): JSX.Element {
       }
     },
     [addToast, refreshThreads]
+  )
+
+  const handleCompactThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      try {
+        await window.ccli.rpc('thread/compact/start', { threadId })
+        addToast('已开始压缩上下文')
+        if (currentThreadId === threadId) {
+          await handleSelectThread(threadId)
+        }
+        void refreshThreads()
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, handleSelectThread, refreshThreads, addToast]
+  )
+
+  const handleForkThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      try {
+        const response = await window.ccli.rpc<{ thread?: { id?: string } }>('thread/fork', {
+          threadId,
+          cwd: config.cwd,
+          ...(config.model ? { model: config.model } : {}),
+          ...(config.modelProvider ? { modelProvider: config.modelProvider } : {}),
+          approvalPolicy: config.approval,
+          sandbox: config.sandbox
+        })
+        const forkedId = response?.thread?.id
+        if (typeof forkedId === 'string' && forkedId) {
+          await refreshThreads()
+          await handleSelectThread(forkedId)
+          addToast('已从当前会话创建分支')
+        } else {
+          addToast('分支已创建，但未返回会话 ID', 'warning')
+        }
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [config, refreshThreads, handleSelectThread, addToast]
+  )
+
+  const handleReviewThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      try {
+        await window.ccli.rpc('review/start', {
+          threadId,
+          target: { type: 'uncommittedChanges' },
+          delivery: 'inline'
+        })
+        addToast('已开始审查未提交改动')
+        if (currentThreadId !== threadId) {
+          await handleSelectThread(threadId)
+        }
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [currentThreadId, handleSelectThread, addToast]
   )
 
   const handleRenameThread = useCallback(
@@ -1024,6 +1132,9 @@ export function App(): JSX.Element {
         onArchiveThread={(threadId) => void handleArchiveThread(threadId)}
         onDeleteThread={(threadId) => void handleDeleteThread(threadId)}
         onRenameThread={(threadId, name) => void handleRenameThread(threadId, name)}
+        onCompactThread={(threadId) => void handleCompactThread(threadId)}
+        onForkThread={(threadId) => void handleForkThread(threadId)}
+        onReviewThread={(threadId) => void handleReviewThread(threadId)}
         archivedThreads={archivedThreads}
         archivedOpen={archivedOpen}
         onToggleArchived={() => setArchivedOpen((open) => !open)}
@@ -1042,6 +1153,8 @@ export function App(): JSX.Element {
         status={status}
         composerValue={composerValue}
         attachments={attachments}
+        skills={skills}
+        selectedSkills={selectedSkills}
         reconnecting={reconnecting}
         switching={switching}
         submitting={submitting}
@@ -1049,7 +1162,9 @@ export function App(): JSX.Element {
         onComposerChange={setComposerValue}
         onAddAttachments={addAttachments}
         onRemoveAttachment={removeAttachment}
-        onSend={() => void handleSend(composerValue, attachments)}
+        onAddSkill={addSkill}
+        onRemoveSkill={removeSkill}
+        onSend={() => void handleSend(composerValue, attachments, selectedSkills)}
         onStop={() => void handleStop()}
         onReconnect={() => void handleReconnect()}
         onOpenSettings={() => openSettings('model')}

@@ -12,6 +12,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  Notification,
   nativeImage,
   session,
   shell,
@@ -843,6 +844,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('ccli:copy-text', async (event, text: unknown) => {
     assertTrusted(event)
     await bridge.copyText(typeof text === 'string' ? text : '')
+  })
+  ipcMain.handle('ccli:notify', async (event, title: unknown, body: unknown) => {
+    assertTrusted(event)
+    if (!Notification.isSupported()) return
+    const notification = new Notification({
+      title: typeof title === 'string' ? title.slice(0, 120) : 'ccli',
+      body: typeof body === 'string' ? body.slice(0, 300) : ''
+    })
+    notification.show()
   })
 }
 

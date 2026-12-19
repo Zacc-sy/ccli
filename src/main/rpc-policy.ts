@@ -215,8 +215,17 @@ function normalizeInput(raw: unknown): Array<Record<string, unknown>> {
       }
       throw new Error('图片输入无效')
     }
+    if (entry.type === 'skill') {
+      const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+      const path = optionalAbsolutePath(entry.path, '技能路径')
+      if (!name || !path) {
+        throw new Error('技能输入无效')
+      }
+      inputs.push({ type: 'skill', name, path })
+      continue
+    }
     if (entry.type !== 'text' || typeof entry.text !== 'string') {
-      throw new Error('当前界面只支持文本、图片消息')
+      throw new Error('当前界面只支持文本、图片、技能消息')
     }
     const text = entry.text
     if (!text.trim()) {
@@ -368,6 +377,20 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       clean.includeTurns = true
       return clean
     }
+    case 'thread/fork': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      const cwd = optionalAbsolutePath(params.cwd, '工作目录')
+      const model = optionalString(params.model, '模型', 128)
+      const modelProvider = optionalString(params.modelProvider, '模型提供方', 128)
+      const approvalPolicy = optionalApprovalPolicy(params.approvalPolicy)
+      const sandbox = optionalSandboxMode(params.sandbox)
+      if (cwd) clean.cwd = cwd
+      if (model) clean.model = model
+      if (modelProvider) clean.modelProvider = modelProvider
+      if (approvalPolicy) clean.approvalPolicy = approvalPolicy
+      if (sandbox) clean.sandbox = sandbox
+      return clean
+    }
     case 'thread/name/set': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       clean.name = requiredString(params.name, '会话标题', 160)
@@ -379,6 +402,20 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
     }
     case 'thread/unarchive': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'thread/compact/start': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      return clean
+    }
+    case 'review/start': {
+      clean.threadId = requiredString(params.threadId, 'threadId', 256)
+      const target = params.target
+      if (!isRecord(target) || target.type !== 'uncommittedChanges') {
+        throw new Error('当前仅支持审查未提交改动')
+      }
+      clean.target = { type: 'uncommittedChanges' }
+      clean.delivery = 'inline'
       return clean
     }
     case 'thread/delete': {
