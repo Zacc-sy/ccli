@@ -624,7 +624,7 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
 ] as const
 
 export const DEFAULT_CLIENT_INFO = {
-  name: 'ccli-dsh',
-  title: 'ccli-dsh',
+  name: 'ccli',
+  title: 'ccli',
   version: '0.1.0'
 } as const

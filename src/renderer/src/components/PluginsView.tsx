@@ -346,7 +346,7 @@ export function PluginsView({
         marketplacePath: entry.marketplacePath,
         remoteMarketplaceName: entry.marketplacePath ? null : entry.marketplaceName
       })
-      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh install' }).catch(() => undefined)
+      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli install' }).catch(() => undefined)
       const needingAuth = Array.isArray(response?.appsNeedingAuth) ? response.appsNeedingAuth : []
       if (needingAuth.length > 0) {
         const names = needingAuth.map((app) => app.name).filter(Boolean).join('、')
@@ -373,7 +373,7 @@ export function PluginsView({
     setBusyId(id)
     try {
       await window.ccli.rpc('plugin/uninstall', { pluginId: entry.plugin.id })
-      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli-dsh uninstall' }).catch(() => undefined)
+      await window.ccli.rpc('plugin/reconcile', { reason: 'ccli uninstall' }).catch(() => undefined)
       await refreshWithNotice(`已卸载插件「${entry.plugin.name}」`, true)
     } catch (err) {
       setError(errorMessage(err, '插件卸载失败'))

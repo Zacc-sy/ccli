@@ -345,7 +345,7 @@ export class CodexClient {
       this.sendRaw({
         jsonrpc: '2.0',
         id,
-        error: { code: -32601, message: 'ccli-dsh 暂不支持此服务器请求，已安全拒绝' }
+        error: { code: -32601, message: 'ccli 暂不支持此服务器请求，已安全拒绝' }
       })
       this.emitSyntheticWarning('Codex 请求了当前界面尚不支持的能力，已安全拒绝。')
       return

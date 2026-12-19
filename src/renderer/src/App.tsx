@@ -57,7 +57,8 @@ import {
 } from './lib/thread-state'
 
 const DRAFT_ID = '__draft__'
-const SIDEBAR_KEY = 'ccli-dsh.sidebarCollapsed'
+const SIDEBAR_KEY = 'ccli.sidebarCollapsed'
+const LEGACY_SIDEBAR_KEY = 'ccli-dsh.sidebarCollapsed'
 const THREAD_PAGE_SIZE = 100
 
 function defaultModelForProvider(
@@ -75,7 +76,14 @@ function defaultModelForProvider(
 
 function readSidebarCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(SIDEBAR_KEY) === '1'
+    const current = window.localStorage.getItem(SIDEBAR_KEY)
+    if (current !== null) return current === '1'
+    const legacy = window.localStorage.getItem(LEGACY_SIDEBAR_KEY)
+    if (legacy !== null) {
+      window.localStorage.setItem(SIDEBAR_KEY, legacy)
+      return legacy === '1'
+    }
+    return false
   } catch {
     return false
   }

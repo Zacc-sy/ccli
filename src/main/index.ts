@@ -1075,7 +1075,7 @@ function buildApplicationMenu(): void {
   }
   const template: MenuItemConstructorOptions[] = [
     {
-      label: 'ccli-dsh',
+      label: 'ccli',
       submenu: [
         { role: 'about' },
         { type: 'separator' },

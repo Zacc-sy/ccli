@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create the ccli-dsh app icon from the original Codex light icon.
+"""Create the ccli app icon from the original Codex light icon.
 
 The rounded tile is flood-filled from the original white background and
 re-tinted pale blue, while the Codex mark, its white terminal glyph, and the

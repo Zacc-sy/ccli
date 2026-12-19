@@ -1,4 +1,4 @@
-# ccli-dsh
+# ccli
 
 一个面向本地 Codex CLI 的轻量级桌面工作台（Electron + React + TypeScript）。界面语言为中文，交互风格参考 DeepSeek Harness 的轻量设计。
 
@@ -33,7 +33,7 @@ codex app-server --listen stdio://
 
 ## 与 DeepSeek Harness 的关系
 
-ccli-dsh 是 **Codex CLI 的桌面客户端**，通过 `codex app-server` 的 JSON-RPC 协议工作。DeepSeek Harness 使用独立的 ACP（Agent Client Protocol）运行时与插件体系，两者协议不兼容；ccli-dsh 不能直接运行 DSH bundle / DSH 插件。设置 → 关于中提供「在 DSH 中打开」按钮，可把当前项目交给本机的 DeepSeek Harness。
+ccli 是 **Codex CLI 的桌面客户端**，通过 `codex app-server` 的 JSON-RPC 协议工作。DeepSeek Harness 使用独立的 ACP（Agent Client Protocol）运行时与插件体系，两者协议不兼容；ccli 不能直接运行 DSH bundle / DSH 插件。设置 → 关于中提供「在 DSH 中打开」按钮，可把当前项目交给本机的 DeepSeek Harness。
 
 ## 快速开始
 
@@ -120,7 +120,7 @@ tests/           Vitest 单元测试与可选冒烟测试
 
 ## 与 Codex 的通信
 
-- 启动：`initialize`（clientInfo `ccli-dsh`）→ `initialized` → `model/list`
+- 启动：`initialize`（clientInfo `ccli`）→ `initialized` → `model/list`
 - 会话：`thread/list`、`thread/start`、`thread/resume`、`thread/read`、`thread/name/set`、`thread/archive`
 - 轮次：`turn/start`、`turn/steer`、`turn/interrupt`
 - 通知：`turn/*`、`item/*`、`thread/*`、`error`、`warning`、`mcpServer/startupStatus/updated`
