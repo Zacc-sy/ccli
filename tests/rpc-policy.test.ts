@@ -43,6 +43,96 @@ describe('validateRpcCall — turn/start', () => {
   })
 })
 
+describe('validateRpcCall — attachments and mentions', () => {
+  it('accepts localImage, skill and mention input', () => {
+    const result = validateRpcCall('turn/start', {
+      threadId: 'thread-1',
+      input: [
+        { type: 'localImage', path: '/tmp/image.png' },
+        { type: 'skill', name: 'documents', path: '/tmp/SKILL.md' },
+        { type: 'mention', name: 'README.md', path: '/tmp/README.md' }
+      ]
+    })
+    expect(result.input).toEqual([
+      { type: 'localImage', path: '/tmp/image.png' },
+      { type: 'skill', name: 'documents', path: '/tmp/SKILL.md' },
+      { type: 'mention', name: 'README.md', path: '/tmp/README.md' }
+    ])
+  })
+
+  it('rejects relative image paths', () => {
+    expect(() =>
+      validateRpcCall('turn/start', {
+        threadId: 'thread-1',
+        input: [{ type: 'localImage', path: 'relative.png' }]
+      })
+    ).toThrow()
+  })
+})
+
+describe('validateRpcCall — thread sections', () => {
+  it('normalizes section list/create/update/delete', () => {
+    expect(validateRpcCall('threadSection/list', { limit: 100, cursor: 'c1' })).toEqual({
+      limit: 100,
+      cursor: 'c1'
+    })
+    expect(validateRpcCall('threadSection/create', { name: 'Work' })).toEqual({ name: 'Work' })
+    expect(
+      validateRpcCall('threadSection/update', { sectionId: 's1', name: 'Renamed' })
+    ).toEqual({ sectionId: 's1', name: 'Renamed' })
+    expect(validateRpcCall('threadSection/delete', { sectionId: 's1' })).toEqual({
+      sectionId: 's1'
+    })
+  })
+
+  it('moves a thread into or out of a section', () => {
+    expect(
+      validateRpcCall('thread/section/move', { threadId: 't1', sectionId: 's1' })
+    ).toEqual({ threadId: 't1', sectionId: 's1' })
+    expect(
+      validateRpcCall('thread/section/move', { threadId: 't1', sectionId: null })
+    ).toEqual({ threadId: 't1', sectionId: null })
+  })
+})
+
+describe('validateRpcCall — goals, review, MCP reload', () => {
+  it('validates goal get/set/clear', () => {
+    expect(validateRpcCall('thread/goal/get', { threadId: 't1' })).toEqual({ threadId: 't1' })
+    expect(
+      validateRpcCall('thread/goal/set', {
+        threadId: 't1',
+        objective: 'Ship it',
+        status: 'active'
+      })
+    ).toEqual({ threadId: 't1', objective: 'Ship it', status: 'active' })
+    expect(validateRpcCall('thread/goal/clear', { threadId: 't1' })).toEqual({ threadId: 't1' })
+  })
+
+  it('only allows uncommitted-changes review', () => {
+    expect(
+      validateRpcCall('review/start', {
+        threadId: 't1',
+        target: { type: 'uncommittedChanges' },
+        delivery: 'inline'
+      })
+    ).toEqual({
+      threadId: 't1',
+      target: { type: 'uncommittedChanges' },
+      delivery: 'inline'
+    })
+    expect(() =>
+      validateRpcCall('review/start', {
+        threadId: 't1',
+        target: { type: 'commit', sha: 'abc' }
+      })
+    ).toThrow()
+  })
+
+  it('accepts MCP reload without params', () => {
+    expect(validateRpcCall('config/mcpServer/reload', {})).toEqual({})
+  })
+})
+
 describe('validateRpcCall — thread/start', () => {
   it('keeps only supported fields and validates enums', () => {
     const result = validateRpcCall('thread/start', {
