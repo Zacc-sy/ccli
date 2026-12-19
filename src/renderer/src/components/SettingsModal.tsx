@@ -17,6 +17,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { PluginsView, type PluginTab } from './PluginsView'
+import { getBaseName } from '../lib/format'
 import type { JSX } from 'react'
 import type {
   AppSettings,
@@ -127,6 +128,8 @@ interface SettingsModalProps {
   onReconnect: () => void
   onProfileChange: (profileId: string) => void
   onSaveModelConfig: (patch: ModelConfigPatch) => Promise<void>
+  onRestoreProject: (cwd: string) => void
+  onRemoveArchivedProject: (cwd: string) => void
   initialSection?: SettingsSection
 }
 
@@ -187,6 +190,8 @@ export function SettingsModal({
   onReconnect,
   onProfileChange,
   onSaveModelConfig,
+  onRestoreProject,
+  onRemoveArchivedProject,
   initialSection = 'model'
 }: SettingsModalProps): JSX.Element {
   const [section, setSection] = useState<SettingsSection>(initialSection)
@@ -489,6 +494,29 @@ export function SettingsModal({
       <div className="settings-section-title">详细信息</div>
       <SettingsRow label="工作目录" description="会话与项目文件所在的本地目录">
         <code className="settings-value-code">{settings.lastCwd || '未设置'}</code>
+      </SettingsRow>
+      <SettingsRow label="已归档项目" description="归档项目会话后可在此恢复项目入口">
+        <div className="settings-archived-projects">
+          {(settings.archivedProjects ?? []).length === 0 ? (
+            <span className="settings-value-muted">无</span>
+          ) : (
+            (settings.archivedProjects ?? []).map((cwd) => (
+              <div className="settings-archived-project" key={cwd}>
+                <span title={cwd}>{getBaseName(cwd) || cwd}</span>
+                <button type="button" className="button subtle small" onClick={() => onRestoreProject(cwd)}>
+                  恢复
+                </button>
+                <button
+                  type="button"
+                  className="button danger small"
+                  onClick={() => onRemoveArchivedProject(cwd)}
+                >
+                  移除
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       </SettingsRow>
       <SettingsRow label="会话存储" description="会话由本地 Codex app-server 保存在本机">
         <span className="settings-value-muted">本地存储</span>

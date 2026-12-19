@@ -144,6 +144,7 @@ export interface AppSettings {
   modelOptions: Record<string, string[]>
   providerBaseUrl: Record<string, string>
   projects: string[]
+  archivedProjects: string[]
 }
 
 export interface CodexProfileInfo {

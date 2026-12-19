@@ -67,6 +67,7 @@ export function sanitizeSettings(raw: unknown, defaultCwd: string): AppSettings 
   const modelOptions = sanitizeModelOptions(input.modelOptions)
   const providerBaseUrl = sanitizeStringMap(input.providerBaseUrl)
   const projects = sanitizeProjectList(input.projects)
+  const archivedProjects = sanitizeProjectList(input.archivedProjects)
   return {
     codexBinary,
     lastCwd,
@@ -76,7 +77,8 @@ export function sanitizeSettings(raw: unknown, defaultCwd: string): AppSettings 
     effort,
     modelOptions,
     providerBaseUrl,
-    projects
+    projects,
+    archivedProjects
   }
 }
 
@@ -106,7 +108,8 @@ export class SettingsStore {
         effort: '',
         modelOptions: {},
         providerBaseUrl: {},
-        projects: []
+        projects: [],
+        archivedProjects: []
       }
     }
   }
@@ -157,6 +160,9 @@ export class SettingsStore {
     }
     if (patch.projects !== undefined) {
       next.projects = sanitizeProjectList(patch.projects)
+    }
+    if (patch.archivedProjects !== undefined) {
+      next.archivedProjects = sanitizeProjectList(patch.archivedProjects)
     }
 
     await mkdir(this.dataDir, { recursive: true })

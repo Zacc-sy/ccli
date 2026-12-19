@@ -244,7 +244,8 @@ async function startCodexService(): Promise<void> {
         effort: '',
         modelOptions: {},
         providerBaseUrl: {},
-        projects: []
+        projects: [],
+        archivedProjects: []
       }
     }
 
@@ -759,6 +760,7 @@ function registerIpcHandlers(): void {
       if ('modelOptions' in patch) cleanPatch.modelOptions = patch.modelOptions
       if ('providerBaseUrl' in patch) cleanPatch.providerBaseUrl = patch.providerBaseUrl
       if ('projects' in patch) cleanPatch.projects = patch.projects
+      if ('archivedProjects' in patch) cleanPatch.archivedProjects = patch.archivedProjects
       return settingsStore.save(cleanPatch)
     },
     openExternal: async (url: string) => {

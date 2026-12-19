@@ -935,8 +935,15 @@ export function App(): JSX.Element {
       setThreads((previous) => previous.filter((thread) => normalizeCwd(thread.cwd) !== target))
       if (failed === 0 && settings) {
         const nextProjects = settings.projects.filter((entry) => normalizeCwd(entry) !== target)
+        const nextArchived = [
+          ...(settings.archivedProjects ?? []).filter((entry) => normalizeCwd(entry) !== target),
+          target
+        ]
         if (nextProjects.length !== settings.projects.length) {
-          const nextSettings = await window.ccli.saveSettings({ projects: nextProjects })
+          const nextSettings = await window.ccli.saveSettings({
+            projects: nextProjects,
+            archivedProjects: nextArchived
+          })
           setSettings(nextSettings)
         }
       }
@@ -947,6 +954,45 @@ export function App(): JSX.Element {
       )
     },
     [threads, refreshThreads, addToast, settings]
+  )
+
+  const handleRestoreProject = useCallback(
+    async (cwd: string): Promise<void> => {
+      if (!settings) return
+      const target = normalizeCwd(cwd)
+      const projects = settings.projects.some((entry) => normalizeCwd(entry) === target)
+        ? settings.projects
+        : [...settings.projects, cwd]
+      const archivedProjects = (settings.archivedProjects ?? []).filter(
+        (entry) => normalizeCwd(entry) !== target
+      )
+      try {
+        const next = await window.ccli.saveSettings({ projects, archivedProjects })
+        setSettings(next)
+        addToast('项目已恢复')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [settings, addToast]
+  )
+
+  const handleRemoveArchivedProject = useCallback(
+    async (cwd: string): Promise<void> => {
+      if (!settings) return
+      const target = normalizeCwd(cwd)
+      const archivedProjects = (settings.archivedProjects ?? []).filter(
+        (entry) => normalizeCwd(entry) !== target
+      )
+      try {
+        const next = await window.ccli.saveSettings({ archivedProjects })
+        setSettings(next)
+        addToast('已移除归档项目记录')
+      } catch (error) {
+        addToast(errorMessage(error), 'error')
+      }
+    },
+    [settings, addToast]
   )
 
   const handleDeleteProject = useCallback(
@@ -1370,6 +1416,8 @@ export function App(): JSX.Element {
           onReconnect={() => void handleReconnect()}
           onProfileChange={handleProfileChange}
           onSaveModelConfig={handleSaveModelConfig}
+          onRestoreProject={(cwd) => void handleRestoreProject(cwd)}
+          onRemoveArchivedProject={(cwd) => void handleRemoveArchivedProject(cwd)}
           initialSection={settingsSection}
         />
       ) : null}
