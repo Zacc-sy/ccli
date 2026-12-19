@@ -720,40 +720,6 @@ async function checkForUpdates(): Promise<{
   }
 }
 
-async function checkForUpdatesAndNotify(): Promise<void> {
-  try {
-    const result = await checkForUpdates()
-    if (!result.hasUpdate) {
-      await dialog.showMessageBox({
-        type: 'info',
-        title: '检查更新',
-        message: '当前已是最新版本',
-        detail: `当前版本 ${result.currentVersion}`
-      })
-      return
-    }
-    const { response } = await dialog.showMessageBox({
-      type: 'info',
-      title: '发现新版本',
-      message: `最新版本 ${result.latestVersion}`,
-      detail: result.notes ?? `当前版本 ${result.currentVersion}`,
-      buttons: ['打开下载页', '稍后'],
-      defaultId: 0,
-      cancelId: 1
-    })
-    if (response === 0 && result.url) {
-      void shell.openExternal(result.url)
-    }
-  } catch (error) {
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: '检查更新',
-      message: '无法检查更新',
-      detail: error instanceof Error ? error.message : String(error)
-    })
-  }
-}
-
 function sendUpdateProgress(progress: UpdateProgress): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
@@ -1312,7 +1278,6 @@ function buildApplicationMenu(): void {
       label: 'ccli-dsh',
       submenu: [
         { role: 'about' },
-        { label: '检查更新…', click: () => void checkForUpdatesAndNotify() },
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
