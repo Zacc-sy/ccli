@@ -9,6 +9,7 @@ import type {
   TurnError,
   TurnSnapshot
 } from '@shared/protocol'
+import { isReplyLanguageInstruction } from './language'
 import { approvalPolicyToMode, sandboxPolicyToMode } from '@shared/policy'
 
 export interface UiItemState extends ThreadItem {
@@ -88,7 +89,12 @@ export function textFromUserContent(content: unknown): string {
     }
     switch (entry.type) {
       case 'text':
-        if (typeof entry.text === 'string') parts.push(entry.text)
+        if (
+          typeof entry.text === 'string' &&
+          !isReplyLanguageInstruction(entry.text)
+        ) {
+          parts.push(entry.text)
+        }
         break
       case 'mention':
       case 'skill':

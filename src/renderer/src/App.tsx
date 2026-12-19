@@ -35,6 +35,7 @@ import type {
   SessionConfig
 } from './types'
 import { createClientId, errorMessage, getBaseName } from './lib/format'
+import { REPLY_LANGUAGE_INSTRUCTION } from './lib/language'
 import {
   buildInitialConfig,
   getDefaultModel,
@@ -486,6 +487,7 @@ export function App(): JSX.Element {
       const sessionConfig = config
       const clientId = createClientId()
       const input: Array<Record<string, unknown>> = []
+      input.push({ type: 'text', text: REPLY_LANGUAGE_INSTRUCTION, text_elements: [] })
       if (text) {
         input.push({ type: 'text', text, text_elements: [] })
       }
