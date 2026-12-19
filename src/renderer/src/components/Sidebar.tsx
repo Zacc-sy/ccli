@@ -16,7 +16,12 @@ import {
   X
 } from 'lucide-react'
 import type { JSX } from 'react'
-import type { CodexStatus, ThreadSectionInfo, ThreadSummary } from '@shared/protocol'
+import type {
+  CodexStatus,
+  ThreadListResponse,
+  ThreadSectionInfo,
+  ThreadSummary
+} from '@shared/protocol'
 import { formatRelativeTime, getBaseName, isThreadBusy } from '../lib/format'
 import { getThreadTitle } from '../lib/thread-state'
 import { OverlayScroll } from './OverlayScroll'
@@ -136,6 +141,8 @@ export function Sidebar({
   onOpenSettings
 }: SidebarProps): JSX.Element {
   const [query, setQuery] = useState('')
+  const [serverResults, setServerResults] = useState<ThreadSummary[] | null>(null)
+  const [searching, setSearching] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [pinnedIds, setPinnedIds] = useState<string[]>(readPinnedIds)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -176,16 +183,58 @@ export function Sidebar({
 
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
 
+  useEffect(() => {
+    const term = query.trim()
+    if (term.length < 2) {
+      setServerResults(null)
+      setSearching(false)
+      return
+    }
+    let disposed = false
+    const timer = window.setTimeout(() => {
+      setSearching(true)
+      void window.ccli
+        .rpc<ThreadListResponse>('thread/list', {
+          searchTerm: term,
+          limit: 50,
+          modelProviders: []
+        })
+        .then((response) => {
+          if (disposed) return
+          const data = Array.isArray(response?.data) ? response.data : []
+          const seen = new Set<string>()
+          const unique: ThreadSummary[] = []
+          for (const thread of data) {
+            if (!thread?.id || seen.has(thread.id)) continue
+            seen.add(thread.id)
+            unique.push(thread)
+          }
+          setServerResults(unique)
+        })
+        .catch(() => {
+          if (!disposed) setServerResults(null)
+        })
+        .finally(() => {
+          if (!disposed) setSearching(false)
+        })
+    }, 250)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+    }
+  }, [query])
+
   const filteredThreads = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return uniqueThreads
+    if (serverResults) return serverResults
     return uniqueThreads.filter((thread) => {
       const title = getThreadTitle(thread).toLowerCase()
       const preview = (thread.preview ?? '').toLowerCase()
       const cwd = (thread.cwd ?? '').toLowerCase()
       return title.includes(needle) || preview.includes(needle) || cwd.includes(needle)
     })
-  }, [query, uniqueThreads])
+  }, [query, serverResults, uniqueThreads])
 
   const connected = status.state === 'connected'
 
@@ -569,7 +618,11 @@ export function Sidebar({
       <OverlayScroll className="sidebar-scroll" contentClassName="sidebar-scroll-content">
         {searchOpen ? (
           <div className="sidebar-search">
-            <Search size={15} className="search-icon" aria-hidden="true" />
+            {searching ? (
+              <Loader2 size={14} className="search-icon spin" aria-hidden="true" />
+            ) : (
+              <Search size={15} className="search-icon" aria-hidden="true" />
+            )}
             <input
               type="search"
               autoFocus
