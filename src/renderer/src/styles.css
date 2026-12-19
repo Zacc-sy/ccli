@@ -664,6 +664,32 @@ a {
   text-align: left;
 }
 
+.thread-menu-label {
+  padding: 6px 8px 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.sidebar-inline-add {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.sidebar-inline-add:hover {
+  background: #ececee;
+  color: var(--text);
+}
+
 .thread-menu-item:hover {
   background: #f2f2f3;
 }

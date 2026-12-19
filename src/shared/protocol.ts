@@ -97,6 +97,17 @@ export interface ThreadSummary {
   createdAt?: number
   source?: string
   status?: unknown
+  section?: ThreadSectionInfo | null
+}
+
+export interface ThreadSectionInfo {
+  id: string
+  name: string
+}
+
+export interface ThreadSectionListResponse {
+  data: ThreadSectionInfo[]
+  nextCursor?: string | null
 }
 
 export interface TokenUsageBreakdown {
@@ -487,6 +498,11 @@ export type AllowedRpcMethod =
   | 'thread/archive'
   | 'thread/unarchive'
   | 'thread/compact/start'
+  | 'threadSection/list'
+  | 'threadSection/create'
+  | 'threadSection/update'
+  | 'threadSection/delete'
+  | 'thread/section/move'
   | 'thread/goal/get'
   | 'thread/goal/set'
   | 'thread/goal/clear'
@@ -565,6 +581,11 @@ export const ALLOWED_RPC_METHODS: readonly AllowedRpcMethod[] = [
   'thread/archive',
   'thread/unarchive',
   'thread/compact/start',
+  'threadSection/list',
+  'threadSection/create',
+  'threadSection/update',
+  'threadSection/delete',
+  'thread/section/move',
   'thread/goal/get',
   'thread/goal/set',
   'thread/goal/clear',
