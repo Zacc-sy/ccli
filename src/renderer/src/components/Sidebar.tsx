@@ -26,7 +26,6 @@ import { getThreadTitle } from '../lib/thread-state'
 import { OverlayScroll } from './OverlayScroll'
 
 const PINNED_KEY = 'ccli.pinnedThreads'
-const LEGACY_PINNED_KEY = 'ccli-dsh.pinnedThreads'
 
 interface SidebarProps {
   collapsed: boolean
@@ -91,17 +90,10 @@ function normalizeCwd(value: string | null | undefined): string {
 
 function readPinnedIds(): string[] {
   try {
-    const current = window.localStorage.getItem(PINNED_KEY)
-    const raw = current ?? window.localStorage.getItem(LEGACY_PINNED_KEY)
+    const raw = window.localStorage.getItem(PINNED_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    const ids = Array.isArray(parsed)
-      ? parsed.filter((entry) => typeof entry === 'string')
-      : []
-    if (current === null) {
-      window.localStorage.setItem(PINNED_KEY, JSON.stringify(ids))
-    }
-    return ids
+    return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string') : []
   } catch {
     return []
   }
