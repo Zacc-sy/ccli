@@ -417,38 +417,6 @@ export function validateRpcCall(method: AllowedRpcMethod, rawParams: unknown): P
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       return clean
     }
-    case 'threadSection/list': {
-      const limit = optionalPositiveInteger(params.limit, '数量', 200)
-      const cursor = optionalString(params.cursor, 'cursor', 1024)
-      if (limit !== undefined) clean.limit = limit
-      if (cursor) clean.cursor = cursor
-      return clean
-    }
-    case 'threadSection/create': {
-      clean.name = requiredString(params.name, '分区名称', 160)
-      return clean
-    }
-    case 'threadSection/update': {
-      clean.sectionId = requiredString(params.sectionId, '分区ID', 256)
-      clean.name = requiredString(params.name, '分区名称', 160)
-      return clean
-    }
-    case 'threadSection/delete': {
-      clean.sectionId = requiredString(params.sectionId, '分区ID', 256)
-      return clean
-    }
-    case 'thread/section/move': {
-      clean.threadId = requiredString(params.threadId, 'threadId', 256)
-      if (params.sectionId === null) {
-        clean.sectionId = null
-      } else {
-        const sectionId = optionalString(params.sectionId, '分区ID', 256)
-        if (sectionId) clean.sectionId = sectionId
-      }
-      const beforeThreadId = optionalString(params.beforeThreadId, '前序会话', 256)
-      if (beforeThreadId) clean.beforeThreadId = beforeThreadId
-      return clean
-    }
     case 'thread/goal/get': {
       clean.threadId = requiredString(params.threadId, 'threadId', 256)
       return clean

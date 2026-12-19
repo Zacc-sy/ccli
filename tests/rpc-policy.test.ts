@@ -70,31 +70,6 @@ describe('validateRpcCall — attachments and mentions', () => {
   })
 })
 
-describe('validateRpcCall — thread sections', () => {
-  it('normalizes section list/create/update/delete', () => {
-    expect(validateRpcCall('threadSection/list', { limit: 100, cursor: 'c1' })).toEqual({
-      limit: 100,
-      cursor: 'c1'
-    })
-    expect(validateRpcCall('threadSection/create', { name: 'Work' })).toEqual({ name: 'Work' })
-    expect(
-      validateRpcCall('threadSection/update', { sectionId: 's1', name: 'Renamed' })
-    ).toEqual({ sectionId: 's1', name: 'Renamed' })
-    expect(validateRpcCall('threadSection/delete', { sectionId: 's1' })).toEqual({
-      sectionId: 's1'
-    })
-  })
-
-  it('moves a thread into or out of a section', () => {
-    expect(
-      validateRpcCall('thread/section/move', { threadId: 't1', sectionId: 's1' })
-    ).toEqual({ threadId: 't1', sectionId: 's1' })
-    expect(
-      validateRpcCall('thread/section/move', { threadId: 't1', sectionId: null })
-    ).toEqual({ threadId: 't1', sectionId: null })
-  })
-})
-
 describe('validateRpcCall — goals, review, MCP reload', () => {
   it('validates goal get/set/clear', () => {
     expect(validateRpcCall('thread/goal/get', { threadId: 't1' })).toEqual({ threadId: 't1' })

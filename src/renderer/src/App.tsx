@@ -15,8 +15,6 @@ import type {
   SkillsListResponse,
   ThreadListResponse,
   ThreadGoalInfo,
-  ThreadSectionInfo,
-  ThreadSectionListResponse,
   ThreadResumeResponse,
   ThreadSummary,
   TurnStartResponse
@@ -128,7 +126,6 @@ export function App(): JSX.Element {
   const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([])
   const [textAttachments, setTextAttachments] = useState<ComposerTextAttachment[]>([])
   const [threadGoal, setThreadGoal] = useState<ThreadGoalInfo | null>(null)
-  const [sections, setSections] = useState<ThreadSectionInfo[]>([])
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -229,18 +226,6 @@ export function App(): JSX.Element {
     }
   }, [])
 
-  const refreshSections = useCallback(async (): Promise<void> => {
-    try {
-      const response = await window.ccli.rpc<ThreadSectionListResponse>(
-        'threadSection/list',
-        { limit: 100 }
-      )
-      setSections(Array.isArray(response?.data) ? response.data : [])
-    } catch {
-      // Sections are optional; the sidebar still works without them.
-    }
-  }, [])
-
   const scheduleRefreshThreads = useCallback((): void => {
     if (refreshTimerRef.current !== null) {
       window.clearTimeout(refreshTimerRef.current)
@@ -265,7 +250,6 @@ export function App(): JSX.Element {
         )
         void refreshThreads()
         void refreshArchivedThreads()
-        void refreshSections()
       } catch (error) {
         if (!disposed) addToast(errorMessage(error), 'error')
       } finally {
@@ -279,7 +263,7 @@ export function App(): JSX.Element {
         refreshTimerRef.current = null
       }
     }
-  }, [applyBootstrap, refreshThreads, refreshArchivedThreads, refreshSections, addToast])
+  }, [applyBootstrap, refreshThreads, refreshArchivedThreads, addToast])
 
   useEffect(() => {
     let disposed = false
@@ -706,67 +690,6 @@ export function App(): JSX.Element {
       }
     },
     [currentThreadId, refreshGoal, addToast]
-  )
-
-  const handleCreateSection = useCallback(
-    async (name: string): Promise<void> => {
-      const trimmed = name.trim()
-      if (!trimmed) return
-      try {
-        await window.ccli.rpc('threadSection/create', { name: trimmed })
-        await refreshSections()
-        addToast('已创建分区')
-      } catch (error) {
-        addToast(errorMessage(error), 'error')
-      }
-    },
-    [refreshSections, addToast]
-  )
-
-  const handleRenameSection = useCallback(
-    async (sectionId: string, name: string): Promise<void> => {
-      const trimmed = name.trim()
-      if (!trimmed) return
-      try {
-        await window.ccli.rpc('threadSection/update', { sectionId, name: trimmed })
-        await refreshSections()
-        await refreshThreads()
-        addToast('已重命名分区')
-      } catch (error) {
-        addToast(errorMessage(error), 'error')
-      }
-    },
-    [refreshSections, refreshThreads, addToast]
-  )
-
-  const handleDeleteSection = useCallback(
-    async (sectionId: string): Promise<void> => {
-      const confirmed = window.confirm('确定删除分区？分区内的会话不会被删除，只会移出分区。')
-      if (!confirmed) return
-      try {
-        await window.ccli.rpc('threadSection/delete', { sectionId })
-        await refreshSections()
-        await refreshThreads()
-        addToast('已删除分区')
-      } catch (error) {
-        addToast(errorMessage(error), 'error')
-      }
-    },
-    [refreshSections, refreshThreads, addToast]
-  )
-
-  const handleMoveThreadToSection = useCallback(
-    async (threadId: string, sectionId: string | null): Promise<void> => {
-      try {
-        await window.ccli.rpc('thread/section/move', { threadId, sectionId })
-        await refreshThreads()
-        await refreshSections()
-        addToast(sectionId ? '已移动到分区' : '已移出分区')
-      } catch (error) {
-        addToast(errorMessage(error), 'error')
-      }
-    },
-    [refreshSections, refreshThreads, addToast]
   )
 
   const handleChooseCwd = useCallback(async (): Promise<void> => {
@@ -1422,7 +1345,6 @@ export function App(): JSX.Element {
       <Sidebar
         collapsed={sidebarCollapsed}
         threads={threads}
-        sections={sections}
         currentThreadId={currentThreadId}
         currentCwd={config.cwd}
         status={status}
@@ -1438,12 +1360,6 @@ export function App(): JSX.Element {
         onArchiveThread={(threadId) => void handleArchiveThread(threadId)}
         onDeleteThread={(threadId) => void handleDeleteThread(threadId)}
         onRenameThread={(threadId, name) => void handleRenameThread(threadId, name)}
-        onCreateSection={(name) => void handleCreateSection(name)}
-        onRenameSection={(sectionId, name) => void handleRenameSection(sectionId, name)}
-        onDeleteSection={(sectionId) => void handleDeleteSection(sectionId)}
-        onMoveThreadToSection={(threadId, sectionId) =>
-          void handleMoveThreadToSection(threadId, sectionId)
-        }
         onCompactThread={(threadId) => void handleCompactThread(threadId)}
         onForkThread={(threadId) => void handleForkThread(threadId)}
         onReviewThread={(threadId) => void handleReviewThread(threadId)}

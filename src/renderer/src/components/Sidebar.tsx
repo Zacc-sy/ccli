@@ -4,7 +4,6 @@ import {
   Blocks,
   ChevronRight,
   Folder,
-  Layers,
   Loader2,
   MoreHorizontal,
   Pin,
@@ -13,13 +12,13 @@ import {
   Search,
   Settings,
   SquarePen,
+  Trash2,
   X
 } from 'lucide-react'
 import type { JSX } from 'react'
 import type {
   CodexStatus,
   ThreadListResponse,
-  ThreadSectionInfo,
   ThreadSummary
 } from '@shared/protocol'
 import { formatRelativeTime, getBaseName, isThreadBusy } from '../lib/format'
@@ -31,7 +30,6 @@ const PINNED_KEY = 'ccli-dsh.pinnedThreads'
 interface SidebarProps {
   collapsed: boolean
   threads: ThreadSummary[]
-  sections: ThreadSectionInfo[]
   archivedThreads: ThreadSummary[]
   archivedOpen: boolean
   onToggleArchived: () => void
@@ -51,10 +49,6 @@ interface SidebarProps {
   onArchiveThread: (threadId: string) => void
   onDeleteThread: (threadId: string) => void
   onRenameThread: (threadId: string, name: string) => void
-  onCreateSection: (name: string) => void
-  onRenameSection: (sectionId: string, name: string) => void
-  onDeleteSection: (sectionId: string) => void
-  onMoveThreadToSection: (threadId: string, sectionId: string | null) => void
   onCompactThread: (threadId: string) => void
   onForkThread: (threadId: string) => void
   onReviewThread: (threadId: string) => void
@@ -108,7 +102,6 @@ function readPinnedIds(): string[] {
 export function Sidebar({
   collapsed,
   threads,
-  sections,
   archivedThreads,
   archivedOpen,
   onToggleArchived,
@@ -128,10 +121,6 @@ export function Sidebar({
   onArchiveThread,
   onDeleteThread,
   onRenameThread,
-  onCreateSection,
-  onRenameSection,
-  onDeleteSection,
-  onMoveThreadToSection,
   onCompactThread,
   onForkThread,
   onReviewThread,
@@ -147,14 +136,12 @@ export function Sidebar({
   const [pinnedIds, setPinnedIds] = useState<string[]>(readPinnedIds)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const [openProjectMenu, setOpenProjectMenu] = useState<string | null>(null)
-  const [openSectionMenu, setOpenSectionMenu] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const currentDir = normalizeCwd(currentCwd)
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
     () => new Set(currentDir ? [currentDir] : [])
   )
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -241,7 +228,6 @@ export function Sidebar({
   const pinnedThreads = uniqueThreads.filter(
     (thread) => pinnedSet.has(thread.id) || thread.section?.name === 'Pinned'
   )
-  const visibleSections = sections.filter((section) => section.name !== 'Pinned')
 
   const projectGroups = useMemo<ProjectGroup[]>(() => {
     const map = new Map<string, ProjectGroup>()
@@ -253,7 +239,7 @@ export function Sidebar({
     }
     for (const thread of uniqueThreads) {
       if (pinnedSet.has(thread.id)) continue
-      if (thread.section?.id) continue
+      if (thread.section?.name === 'Pinned') continue
       const cwd = normalizeCwd(thread.cwd)
       if (!cwd) continue
       let group = map.get(cwd)
@@ -272,7 +258,9 @@ export function Sidebar({
 
   const ungroupedThreads = uniqueThreads.filter(
     (thread) =>
-      !pinnedSet.has(thread.id) && !thread.section?.id && !normalizeCwd(thread.cwd)
+      !pinnedSet.has(thread.id) &&
+      thread.section?.name !== 'Pinned' &&
+      !normalizeCwd(thread.cwd)
   )
 
   const togglePin = (threadId: string): void => {
@@ -296,18 +284,6 @@ export function Sidebar({
         next.delete(cwd)
       } else {
         next.add(cwd)
-      }
-      return next
-    })
-  }
-
-  const toggleSection = (sectionId: string): void => {
-    setExpandedSections((previous) => {
-      const next = new Set(previous)
-      if (next.has(sectionId)) {
-        next.delete(sectionId)
-      } else {
-        next.add(sectionId)
       }
       return next
     })
@@ -414,36 +390,6 @@ export function Sidebar({
               >
                 在该项目中新建会话
               </button>
-              {visibleSections.length > 0 ? (
-                <>
-                  <div className="thread-menu-label">移动到分区</div>
-                  {visibleSections.map((section) => (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="thread-menu-item"
-                      key={section.id}
-                      onClick={() => {
-                        onMoveThreadToSection(thread.id, section.id)
-                        setOpenMenuId(null)
-                      }}
-                    >
-                      {section.name}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="thread-menu-item"
-                    onClick={() => {
-                      onMoveThreadToSection(thread.id, null)
-                      setOpenMenuId(null)
-                    }}
-                  >
-                    移出分区
-                  </button>
-                </>
-              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -554,6 +500,18 @@ export function Sidebar({
           }}
         >
           <ArchiveRestore size={12} />
+        </button>
+        <button
+          type="button"
+          className="thread-pin-button is-danger"
+          title="删除会话"
+          aria-label="删除会话"
+          onClick={(event) => {
+            event.stopPropagation()
+            onDeleteThread(thread.id)
+          }}
+        >
+          <Trash2 size={12} />
         </button>
       </div>
     )
@@ -689,108 +647,6 @@ export function Sidebar({
                   pinnedThreads.map(renderThread)
                 )}
               </div>
-            </div>
-
-            <div className="sidebar-section">
-              <div className="sidebar-section-label">
-                <span>分区</span>
-                <button
-                  type="button"
-                  className="sidebar-inline-add"
-                  title="新建分区"
-                  aria-label="新建分区"
-                  onClick={() => {
-                    const name = window.prompt('分区名称')
-                    if (name) onCreateSection(name)
-                  }}
-                >
-                  <Plus size={12} />
-                </button>
-              </div>
-              {visibleSections.length === 0 ? (
-                <div className="thread-list-empty">还没有分区</div>
-              ) : (
-                <div className="project-list">
-                  {visibleSections.map((section) => {
-                    const sectionThreads = uniqueThreads.filter(
-                      (thread) => thread.section?.id === section.id
-                    )
-                    const expanded = expandedSections.has(section.id)
-                    return (
-                      <div className="project-group" key={section.id}>
-                        <div className="project-row-wrap">
-                          <button
-                            type="button"
-                            className={`project-row ${expanded ? 'is-open' : ''}`}
-                            onClick={() => toggleSection(section.id)}
-                            title={section.name}
-                          >
-                            <Layers size={16} />
-                            <span className="project-name">{section.name}</span>
-                            <span className="project-count">{sectionThreads.length}</span>
-                            <ChevronRight size={14} className="project-chevron" />
-                          </button>
-                          <button
-                            type="button"
-                            className="project-menu-button"
-                            aria-label="分区菜单"
-                            title="分区菜单"
-                            aria-expanded={openSectionMenu === section.id}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              setOpenSectionMenu(openSectionMenu === section.id ? null : section.id)
-                            }}
-                          >
-                            <MoreHorizontal size={13} />
-                          </button>
-                          {openSectionMenu === section.id ? (
-                            <>
-                              <div
-                                className="thread-menu-backdrop"
-                                onClick={() => setOpenSectionMenu(null)}
-                              />
-                              <div className="thread-menu project-menu" role="menu">
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="thread-menu-item"
-                                  onClick={() => {
-                                    const next = window.prompt('分区名称', section.name)
-                                    if (next) onRenameSection(section.id, next)
-                                    setOpenSectionMenu(null)
-                                  }}
-                                >
-                                  重命名分区
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="thread-menu-item is-danger"
-                                  onClick={() => {
-                                    onDeleteSection(section.id)
-                                    setOpenSectionMenu(null)
-                                  }}
-                                >
-                                  删除分区
-                                </button>
-                              </div>
-                            </>
-                          ) : null}
-                        </div>
-                        {expanded ? (
-                          <div className="thread-list project-thread-list" role="list">
-                            {sectionThreads.length === 0 ? (
-                              <div className="thread-list-empty">该分区还没有会话</div>
-                            ) : (
-                              sectionThreads.map(renderThread)
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
             </div>
 
             <div className="sidebar-section">
