@@ -47,6 +47,7 @@ import {
   applyNotification,
   createEmptyThreadState,
   getActiveTurn,
+  getThreadTitle,
   migrateOptimisticTurn,
   normalizeResumeResponse,
   removeOptimisticUserMessage,
@@ -927,20 +928,38 @@ export function App(): JSX.Element {
   const handleReviewThread = useCallback(
     async (threadId: string): Promise<void> => {
       try {
+        const source =
+          currentThreadId === threadId
+            ? threadState
+            : threads.find((thread) => thread.id === threadId)
+        const sourceTitle = source ? getThreadTitle(source) : '当前会话'
+        const started = await window.ccli.rpc<ThreadResumeResponse>('thread/start', {
+          cwd: config.cwd,
+          ...(config.model ? { model: config.model } : {}),
+          ...(config.modelProvider ? { modelProvider: config.modelProvider } : {}),
+          approvalPolicy: config.approval,
+          sandbox: config.sandbox
+        })
+        const reviewThreadId = started.thread.id
         await window.ccli.rpc('review/start', {
-          threadId,
+          threadId: reviewThreadId,
           target: { type: 'uncommittedChanges' },
           delivery: 'inline'
         })
-        addToast('已开始审查未提交改动')
-        if (currentThreadId !== threadId) {
-          await handleSelectThread(threadId)
-        }
+        await window.ccli
+          .rpc('thread/name/set', {
+            threadId: reviewThreadId,
+            name: `审查：${sourceTitle}`.slice(0, 150)
+          })
+          .catch(() => undefined)
+        await refreshThreads()
+        await handleSelectThread(reviewThreadId, true)
+        addToast('已创建审查会话')
       } catch (error) {
         addToast(errorMessage(error), 'error')
       }
     },
-    [currentThreadId, handleSelectThread, addToast]
+    [config, currentThreadId, threadState, threads, refreshThreads, handleSelectThread, addToast]
   )
 
   const handleRevertTurn = useCallback(
