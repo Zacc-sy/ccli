@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   app,
@@ -16,6 +16,7 @@ import {
   nativeImage,
   session,
   shell,
+  Tray,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions
 } from 'electron'
@@ -95,6 +96,7 @@ const defaultCwd = (() => {
 })()
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
 let client: CodexClient | null = null
 let status: CodexStatus = { state: 'disconnected' }
 let models: CodexModel[] = []
@@ -521,6 +523,64 @@ async function runCodexCli(args: string[], timeoutMs = 20_000): Promise<string> 
   return stdout
 }
 
+function firstExisting(paths: string[]): string | null {
+  for (const candidate of paths) {
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+async function runCommand(
+  command: string,
+  args: string[],
+  timeoutMs = 30_000
+): Promise<string> {
+  const { stdout } = await execFileAsync(command, args, {
+    cwd: homedir(),
+    env: process.env,
+    timeout: timeoutMs,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true
+  })
+  return stdout
+}
+
+async function extractFileText(rawPath: unknown): Promise<{
+  name: string
+  text: string
+  truncated: boolean
+}> {
+  const filePath = typeof rawPath === 'string' ? rawPath.trim() : ''
+  if (!filePath || !filePath.startsWith('/')) {
+    throw new Error('文件路径无效')
+  }
+  const info = await stat(filePath)
+  if (!info.isFile() || info.size > 20 * 1024 * 1024) {
+    throw new Error('文件不存在或超过 20 MB')
+  }
+  const extension = extname(filePath).toLowerCase()
+  let text = ''
+  if (extension === '.pdf') {
+    const pdftotext =
+      firstExisting(['/opt/homebrew/bin/pdftotext', '/usr/local/bin/pdftotext']) ?? 'pdftotext'
+    text = await runCommand(pdftotext, ['-layout', filePath, '-'], 45_000)
+  } else if (['.doc', '.docx', '.rtf', '.html', '.htm'].includes(extension)) {
+    text = await runCommand('/usr/bin/textutil', ['-convert', 'txt', '-stdout', filePath])
+  } else {
+    const bytes = await readFile(filePath)
+    if (bytes.includes(0)) {
+      throw new Error('二进制文件无法作为文本附件，请改用图片附件或 @ 文件提及')
+    }
+    text = bytes.toString('utf8')
+  }
+  const truncated = text.length > 200_000
+  return {
+    name: basename(filePath),
+    text: truncated ? text.slice(0, 200_000) : text,
+    truncated
+  }
+}
+
 async function loadMcpServers(): Promise<{ servers: Array<Record<string, unknown>> }> {
   const stdout = await runCodexCli(['mcp', 'list', '--json'])
   const start = stdout.indexOf('[')
@@ -758,6 +818,25 @@ function registerIpcHandlers(): void {
     assertTrusted(event)
     await removeMcpServer(name)
   })
+  ipcMain.handle('ccli:extract-file-text', async (event, path: unknown) => {
+    assertTrusted(event)
+    return extractFileText(path)
+  })
+  ipcMain.handle('ccli:open-dsh', async (event, cwd: unknown) => {
+    assertTrusted(event)
+    const dshApp = '/Applications/DeepSeek Harness.app'
+    if (!existsSync(dshApp)) return false
+    const target =
+      typeof cwd === 'string' && cwd.startsWith('/') && existsSync(cwd) ? cwd : homedir()
+    await execFileAsync('/usr/bin/open', ['-a', 'DeepSeek Harness', target], {
+      cwd: homedir(),
+      env: process.env,
+      timeout: 10_000,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true
+    })
+    return true
+  })
   ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
     assertTrusted(event)
     if (typeof requestId !== 'string' && typeof requestId !== 'number') {
@@ -913,9 +992,9 @@ function attachWindowHandlers(window: BrowserWindow): void {
   })
 }
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const icon = existsSync(iconFile) ? nativeImage.createFromPath(iconFile) : undefined
-  mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 1360,
     height: 880,
     minWidth: 940,
@@ -941,19 +1020,50 @@ function createWindow(): void {
     }
   })
 
-  attachWindowHandlers(mainWindow)
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show()
+  mainWindow = window
+  attachWindowHandlers(window)
+  window.once('ready-to-show', () => {
+    window.show()
   })
-  mainWindow.on('closed', () => {
-    mainWindow = null
+  window.on('closed', () => {
+    if (mainWindow === window) {
+      mainWindow = null
+    }
+  })
+  window.on('focus', () => {
+    mainWindow = window
   })
 
   if (rendererDevUrl) {
-    void mainWindow.loadURL(rendererDevUrl)
+    void window.loadURL(rendererDevUrl)
   } else {
-    void mainWindow.loadFile(rendererFile)
+    void window.loadFile(rendererFile)
   }
+  return window
+}
+
+function createTray(): void {
+  if (tray || !existsSync(iconFile)) return
+  const icon = nativeImage.createFromPath(iconFile).resize({ width: 16, height: 16 })
+  tray = new Tray(icon)
+  tray.setToolTip('ccli')
+  const show = (): void => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow()
+      return
+    }
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '显示 ccli', click: show },
+      { type: 'separator' },
+      { label: '退出 ccli', role: 'quit' }
+    ])
+  )
+  tray.on('click', show)
 }
 
 function buildApplicationMenu(): void {
@@ -990,7 +1100,17 @@ function buildApplicationMenu(): void {
     },
     {
       label: '窗口',
-      submenu: [{ role: 'minimize', label: '最小化' }, { role: 'zoom', label: '缩放' }, { role: 'front', label: '前置全部窗口' }]
+      submenu: [
+        {
+          label: '新建窗口',
+          accelerator: 'CmdOrCtrl+Shift+N',
+          click: () => createWindow()
+        },
+        { type: 'separator' },
+        { role: 'minimize', label: '最小化' },
+        { role: 'zoom', label: '缩放' },
+        { role: 'front', label: '前置全部窗口' }
+      ]
     }
   ]
   if (isDev) {
@@ -1025,6 +1145,7 @@ if (!hasSingleInstanceLock) {
       app.dock?.setIcon(iconFile)
     }
     createWindow()
+    createTray()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         createWindow()

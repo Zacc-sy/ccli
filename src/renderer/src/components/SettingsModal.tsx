@@ -511,6 +511,22 @@ export function SettingsModal({
       <SettingsRow label="Codex CLI" description="本地 app-server 版本">
         <span className="settings-value-muted">{status.version || '未连接'}</span>
       </SettingsRow>
+      <SettingsRow label="DeepSeek Harness" description="检测到本机 DSH 时，可把当前项目交给 DSH 打开">
+        <button
+          type="button"
+          className="button subtle small"
+          onClick={() => {
+            void window.ccli
+              .openDsh(settings.lastCwd)
+              .then((opened) => {
+                if (!opened) window.alert('未检测到 /Applications/DeepSeek Harness.app')
+              })
+              .catch(() => window.alert('无法打开 DeepSeek Harness'))
+          }}
+        >
+          在 DSH 中打开
+        </button>
+      </SettingsRow>
     </>
   )
 

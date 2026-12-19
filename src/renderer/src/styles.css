@@ -2150,6 +2150,17 @@ a {
   color: #3c5a7a;
 }
 
+.composer-text-chip {
+  border-color: #e2e2e5;
+  background: #f7f7f8;
+  color: #4a4a4f;
+}
+
+.composer-text-truncated {
+  font-size: 9px;
+  color: var(--warning);
+}
+
 .composer-skill-remove {
   display: grid;
   place-items: center;

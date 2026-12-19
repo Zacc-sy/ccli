@@ -33,3 +33,11 @@ export interface ComposerMention {
   path: string
   isDirectory?: boolean
 }
+
+export interface ComposerTextAttachment {
+  id: string
+  name: string
+  path: string
+  text: string
+  truncated: boolean
+}

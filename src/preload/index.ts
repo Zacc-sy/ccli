@@ -37,12 +37,19 @@ const bridge: CcliBridge = {
     ipcRenderer.invoke('ccli:choose-file', filters) as Promise<string | null>,
   saveImageData: (dataUrl: string, name: string) =>
     ipcRenderer.invoke('ccli:save-image-data', dataUrl, name) as Promise<{ path: string; name: string }>,
+  extractFileText: (path: string) =>
+    ipcRenderer.invoke('ccli:extract-file-text', path) as Promise<{
+      name: string
+      text: string
+      truncated: boolean
+    }>,
   saveSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('ccli:save-settings', patch) as Promise<AppSettings>,
   openExternal: (url: string) => ipcRenderer.invoke('ccli:open-external', url) as Promise<void>,
   copyText: (text: string) => ipcRenderer.invoke('ccli:copy-text', text) as Promise<void>,
   notify: (title: string, body: string) =>
     ipcRenderer.invoke('ccli:notify', title, body) as Promise<void>,
+  openDsh: (cwd: string) => ipcRenderer.invoke('ccli:open-dsh', cwd) as Promise<boolean>,
   onEvent: (listener: (event: CodexBridgeEvent) => void) => {
     const wrapped = (_ipcEvent: Electron.IpcRendererEvent, event: CodexBridgeEvent) => {
       listener(event)

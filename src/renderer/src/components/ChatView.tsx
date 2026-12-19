@@ -12,7 +12,13 @@ import {
   Undo2
 } from 'lucide-react'
 import type { CodexModel, CodexStatus, ModelProviderSummary, SkillMetadata } from '@shared/protocol'
-import type { ComposerAttachment, ComposerMention, ComposerSkill, SessionConfig } from '../types'
+import type {
+  ComposerAttachment,
+  ComposerMention,
+  ComposerSkill,
+  ComposerTextAttachment,
+  SessionConfig
+} from '../types'
 import { formatTokens, isThreadBusy, planStatusLabel } from '../lib/format'
 import {
   getActiveTurn,
@@ -40,6 +46,7 @@ interface ChatViewProps {
   selectedSkills: ComposerSkill[]
   mentionFiles: ComposerMention[]
   selectedMentions: ComposerMention[]
+  textAttachments: ComposerTextAttachment[]
   reconnecting: boolean
   switching: boolean
   submitting: boolean
@@ -51,6 +58,14 @@ interface ChatViewProps {
   onRemoveSkill: (path: string) => void
   onAddMention: (mention: ComposerMention) => void
   onRemoveMention: (path: string) => void
+  onAddTextAttachments: (items: Array<{
+    name: string
+    path: string
+    text: string
+    truncated: boolean
+  }>) => void
+  onRemoveTextAttachment: (id: string) => void
+  onError: (message: string) => void
   onRevertTurn: (turnId: string) => void
   onSend: () => void
   onStop: () => void
@@ -185,6 +200,7 @@ export function ChatView({
   selectedSkills,
   mentionFiles,
   selectedMentions,
+  textAttachments,
   reconnecting,
   switching,
   submitting,
@@ -196,6 +212,9 @@ export function ChatView({
   onRemoveSkill,
   onAddMention,
   onRemoveMention,
+  onAddTextAttachments,
+  onRemoveTextAttachment,
+  onError,
   onRevertTurn,
   onSend,
   onStop,
@@ -357,6 +376,7 @@ export function ChatView({
         selectedSkills={selectedSkills}
         mentionFiles={mentionFiles}
         selectedMentions={selectedMentions}
+        textAttachments={textAttachments}
         onChange={onComposerChange}
         onSend={onSend}
         onStop={onStop}
@@ -366,6 +386,9 @@ export function ChatView({
         onRemoveSkill={onRemoveSkill}
         onAddMention={onAddMention}
         onRemoveMention={onRemoveMention}
+        onAddTextAttachments={onAddTextAttachments}
+        onRemoveTextAttachment={onRemoveTextAttachment}
+        onError={onError}
         busy={busy}
         connected={connected}
         switching={switching}

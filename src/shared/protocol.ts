@@ -531,10 +531,12 @@ export interface CcliBridge {
   chooseExecutable(defaultPath?: string): Promise<string | null>
   chooseFile(filters?: FileFilter[]): Promise<string | null>
   saveImageData(dataUrl: string, name: string): Promise<{ path: string; name: string }>
+  extractFileText(path: string): Promise<{ name: string; text: string; truncated: boolean }>
   saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openExternal(url: string): Promise<void>
   copyText(text: string): Promise<void>
   notify(title: string, body: string): Promise<void>
+  openDsh(cwd: string): Promise<boolean>
   onEvent(listener: (event: CodexBridgeEvent) => void): () => void
 }
 

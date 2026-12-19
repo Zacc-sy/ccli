@@ -28,6 +28,7 @@ import type {
   ComposerAttachment,
   ComposerMention,
   ComposerSkill,
+  ComposerTextAttachment,
   GlobalNotice,
   SessionConfig
 } from './types'
@@ -121,6 +122,7 @@ export function App(): JSX.Element {
   const [skills, setSkills] = useState<SkillMetadata[]>([])
   const [mentionFiles, setMentionFiles] = useState<ComposerMention[]>([])
   const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([])
+  const [textAttachments, setTextAttachments] = useState<ComposerTextAttachment[]>([])
   const [reconnecting, setReconnecting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -416,15 +418,47 @@ export function App(): JSX.Element {
     setSelectedMentions((previous) => previous.filter((entry) => entry.path !== path))
   }, [])
 
+  const addTextAttachments = useCallback(
+    (items: Array<{ name: string; path: string; text: string; truncated: boolean }>): void => {
+      setTextAttachments((previous) => {
+        const seen = new Set(previous.map((entry) => entry.path))
+        const next = [...previous]
+        for (const item of items) {
+          if (!item.path || seen.has(item.path)) continue
+          seen.add(item.path)
+          next.push({
+            ...item,
+            id: `text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+          })
+        }
+        return next.slice(0, 10)
+      })
+    },
+    []
+  )
+
+  const removeTextAttachment = useCallback((id: string): void => {
+    setTextAttachments((previous) => previous.filter((entry) => entry.id !== id))
+  }, [])
+
   const handleSend = useCallback(
     async (
       rawText: string,
       files: ComposerAttachment[] = [],
       skillInputs: ComposerSkill[] = [],
-      mentionInputs: ComposerMention[] = []
+      mentionInputs: ComposerMention[] = [],
+      textFiles: ComposerTextAttachment[] = []
     ): Promise<void> => {
       const text = rawText.trim()
-      if (!text && files.length === 0 && skillInputs.length === 0 && mentionInputs.length === 0) return
+      if (
+        !text &&
+        files.length === 0 &&
+        skillInputs.length === 0 &&
+        mentionInputs.length === 0 &&
+        textFiles.length === 0
+      ) {
+        return
+      }
       if (status.state !== 'connected') {
         addToast('ccli 尚未连接，请先连接后再发送。', 'warning')
         return
@@ -447,6 +481,13 @@ export function App(): JSX.Element {
       for (const mention of mentionInputs) {
         input.push({ type: 'mention', name: mention.name, path: mention.path })
       }
+      for (const file of textFiles) {
+        input.push({
+          type: 'text',
+          text: `--- 附件：${file.name}${file.truncated ? '（内容已截断）' : ''} ---\n${file.text}`,
+          text_elements: []
+        })
+      }
       const activeTurn = getActiveTurn(state)
 
       if (text) setComposerValue('')
@@ -466,6 +507,7 @@ export function App(): JSX.Element {
           setAttachments([])
           setSelectedSkills([])
           setSelectedMentions([])
+          setTextAttachments([])
         } catch (error) {
           setThreadState((previous) =>
             removeOptimisticUserMessage(previous, activeTurn.id, clientId)
@@ -531,6 +573,7 @@ export function App(): JSX.Element {
         setAttachments([])
         setSelectedSkills([])
         setSelectedMentions([])
+        setTextAttachments([])
       } catch (error) {
         pendingTurnIdRef.current = null
         setThreadState((previous) => {
@@ -1226,6 +1269,7 @@ export function App(): JSX.Element {
         selectedSkills={selectedSkills}
         mentionFiles={mentionFiles}
         selectedMentions={selectedMentions}
+        textAttachments={textAttachments}
         reconnecting={reconnecting}
         switching={switching}
         submitting={submitting}
@@ -1237,9 +1281,18 @@ export function App(): JSX.Element {
         onRemoveSkill={removeSkill}
         onAddMention={addMention}
         onRemoveMention={removeMention}
+        onAddTextAttachments={addTextAttachments}
+        onRemoveTextAttachment={removeTextAttachment}
+        onError={addToast}
         onRevertTurn={(turnId) => void handleRevertTurn(turnId)}
         onSend={() =>
-          void handleSend(composerValue, attachments, selectedSkills, selectedMentions)
+          void handleSend(
+            composerValue,
+            attachments,
+            selectedSkills,
+            selectedMentions,
+            textAttachments
+          )
         }
         onStop={() => void handleStop()}
         onReconnect={() => void handleReconnect()}

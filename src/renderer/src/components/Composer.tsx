@@ -4,6 +4,8 @@ import {
   ChevronDown,
   Cpu,
   File,
+  FilePlus,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -19,6 +21,7 @@ import type {
   ComposerAttachment,
   ComposerMention,
   ComposerSkill,
+  ComposerTextAttachment,
   SessionConfig
 } from '../types'
 import { getBaseName, reasoningEffortLabel } from '../lib/format'
@@ -37,6 +40,7 @@ interface ComposerProps {
   selectedSkills: ComposerSkill[]
   mentionFiles: ComposerMention[]
   selectedMentions: ComposerMention[]
+  textAttachments: ComposerTextAttachment[]
   onChange: (value: string) => void
   onSend: () => void
   onStop: () => void
@@ -46,6 +50,14 @@ interface ComposerProps {
   onRemoveSkill: (path: string) => void
   onAddMention: (mention: ComposerMention) => void
   onRemoveMention: (path: string) => void
+  onAddTextAttachments: (items: Array<{
+    name: string
+    path: string
+    text: string
+    truncated: boolean
+  }>) => void
+  onRemoveTextAttachment: (id: string) => void
+  onError: (message: string) => void
   busy: boolean
   connected: boolean
   switching: boolean
@@ -90,6 +102,7 @@ export function Composer({
   selectedSkills,
   mentionFiles,
   selectedMentions,
+  textAttachments,
   onChange,
   onSend,
   onStop,
@@ -99,6 +112,9 @@ export function Composer({
   onRemoveSkill,
   onAddMention,
   onRemoveMention,
+  onAddTextAttachments,
+  onRemoveTextAttachment,
+  onError,
   busy,
   connected,
   switching,
@@ -190,7 +206,8 @@ export function Composer({
     (value.trim().length > 0 ||
       attachments.length > 0 ||
       selectedSkills.length > 0 ||
-      selectedMentions.length > 0)
+      selectedMentions.length > 0 ||
+      textAttachments.length > 0)
   const placeholder = switching
     ? '正在载入会话…'
     : !connected
@@ -250,6 +267,26 @@ export function Composer({
     ])
     if (path) {
       onAddAttachments([{ name: path.split('/').pop() || 'image', path }])
+    }
+  }
+
+  const pickTextFiles = async (): Promise<void> => {
+    const path = await window.ccli.chooseFile([
+      {
+        name: '文档与代码',
+        extensions: [
+          'pdf', 'txt', 'md', 'doc', 'docx', 'rtf', 'html', 'htm',
+          'json', 'ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java',
+          'c', 'cpp', 'h', 'sh', 'yml', 'yaml', 'toml', 'xml', 'csv'
+        ]
+      }
+    ])
+    if (!path) return
+    try {
+      const extracted = await window.ccli.extractFileText(path)
+      onAddTextAttachments([{ ...extracted, path }])
+    } catch (error) {
+      onError(error instanceof Error ? error.message : '文件读取失败')
     }
   }
 
@@ -429,6 +466,30 @@ export function Composer({
           </div>
         ) : null}
 
+        {textAttachments.length > 0 ? (
+          <div className="composer-skills">
+            {textAttachments.map((file) => (
+              <span
+                className="composer-skill-chip composer-text-chip"
+                key={file.id}
+                title={file.path}
+              >
+                <FileText size={11} />
+                <span>{file.name}</span>
+                {file.truncated ? <span className="composer-text-truncated">已截断</span> : null}
+                <button
+                  type="button"
+                  className="composer-skill-remove"
+                  onClick={() => onRemoveTextAttachment(file.id)}
+                  aria-label={`移除附件 ${file.name}`}
+                >
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
         {attachments.length > 0 ? (
           <div className="composer-attachments">
             {attachments.map((attachment) => (
@@ -523,6 +584,16 @@ export function Composer({
               title="添加图片（也可直接粘贴或拖拽图片）"
             >
               <Paperclip size={15} />
+            </button>
+            <button
+              type="button"
+              className="composer-attach-button"
+              onClick={() => void pickTextFiles()}
+              disabled={inputDisabled}
+              aria-label="附加文档或代码文件"
+              title="附加文档或代码文件（PDF、Word、文本、代码）"
+            >
+              <FilePlus size={15} />
             </button>
 
             {busy ? (
