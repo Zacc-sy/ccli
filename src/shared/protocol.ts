@@ -113,6 +113,12 @@ export interface UpdateCheckResult {
   url: string | null
 }
 
+export interface UpdateProgress {
+  phase: 'download' | 'install' | 'restart'
+  percent: number
+  message: string
+}
+
 export interface TokenUsageBreakdown {
   totalTokens: number
   inputTokens: number
@@ -579,6 +585,8 @@ export interface CcliBridge {
   notify(title: string, body: string): Promise<void>
   openDsh(cwd: string): Promise<boolean>
   checkUpdate(): Promise<UpdateCheckResult>
+  installUpdate(url: string): Promise<void>
+  onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void
   onEvent(listener: (event: CodexBridgeEvent) => void): () => void
 }
 

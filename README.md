@@ -89,6 +89,25 @@ npm run package:mac
 ditto release/mac-arm64/ccli.app /Applications/ccli.app
 ```
 
+### 2.1 应用内一键更新
+
+设置 → 关于 ccli → 更新源，填写一个 `update.json` 地址：
+
+```json
+{
+  "version": "0.2.0",
+  "notes": "修复若干问题",
+  "url": "https://example.com/ccli-0.2.0-mac-arm64.zip"
+}
+```
+
+`url` 指向一个 zip，里面包含 `ccli.app`。点击「检查更新」后：
+
+- 无新版本：提示「无更新」
+- 有新版本：自动下载 → 解压 → 替换 `/Applications/ccli.app` → 自动重启
+
+下载进度会显示在按钮下方；更新包上限 1 GB，仅支持 http(s) 地址。
+
 ### 3. DeepSeek Harness 更新
 
 DSH 更新不影响 ccli 的运行。ccli 不加载 DSH 运行时，只在设置 → 关于中提供「在 DSH 中打开」的项目交接按钮。

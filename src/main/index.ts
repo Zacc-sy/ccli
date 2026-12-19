@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { createWriteStream, existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 import {
   app,
@@ -36,7 +38,8 @@ import {
   type PluginCatalogEntry,
   type PluginCatalogResponse,
   type RpcId,
-  type ServerRequest
+  type ServerRequest,
+  type UpdateProgress
 } from '../shared/protocol'
 import { resolveCodexBinary } from './codex-binary'
 import { CodexClient, sanitizeDiagnostic } from './codex-client'
@@ -751,6 +754,142 @@ async function checkForUpdatesAndNotify(): Promise<void> {
   }
 }
 
+function sendUpdateProgress(progress: UpdateProgress): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send('ccli:update-progress', progress)
+    }
+  }
+}
+
+async function movePath(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to)
+  } catch {
+    await execFileAsync('/bin/mv', [from, to], {
+      cwd: homedir(),
+      env: process.env,
+      timeout: 120_000,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true
+    })
+  }
+}
+
+async function downloadUpdate(url: string): Promise<string> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(300_000) })
+  if (!response.ok) {
+    throw new Error(`下载失败：HTTP ${response.status}`)
+  }
+  const total = Number(response.headers.get('content-length')) || 0
+  if (total > 1024 * 1024 * 1024) {
+    throw new Error('更新包超过 1 GB 上限')
+  }
+  if (!response.body) {
+    throw new Error('更新包为空')
+  }
+  const dir = join(app.getPath('temp'), 'ccli-updates')
+  await mkdir(dir, { recursive: true })
+  const zipPath = join(dir, `ccli-update-${Date.now()}.zip`)
+  let downloaded = 0
+  const nodeStream = Readable.fromWeb(
+    response.body as unknown as import('node:stream/web').ReadableStream
+  )
+  nodeStream.on('data', (chunk: Buffer) => {
+    downloaded += chunk.length
+    const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0
+    sendUpdateProgress({
+      phase: 'download',
+      percent,
+      message: total > 0 ? `正在下载更新 ${percent}%` : '正在下载更新…'
+    })
+  })
+  await pipeline(nodeStream, createWriteStream(zipPath))
+  return zipPath
+}
+
+async function findAppBundle(root: string, depth = 0): Promise<string | null> {
+  const entries = await readdir(root, { withFileTypes: true })
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name.endsWith('.app')) {
+      return join(root, entry.name)
+    }
+  }
+  if (depth >= 2) return null
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const found = await findAppBundle(join(root, entry.name), depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+async function installUpdate(url: string): Promise<void> {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('更新地址格式无效')
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error('更新地址必须是 http(s)')
+  }
+  sendUpdateProgress({ phase: 'download', percent: 0, message: '正在下载更新…' })
+  const zipPath = await downloadUpdate(url)
+  sendUpdateProgress({ phase: 'install', percent: 0, message: '正在解压更新…' })
+  const extractDir = join(app.getPath('temp'), `ccli-update-extract-${Date.now()}`)
+  await mkdir(extractDir, { recursive: true })
+  await execFileAsync('/usr/bin/ditto', ['-x', '-k', zipPath, extractDir], {
+    cwd: homedir(),
+    env: process.env,
+    timeout: 180_000,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true
+  })
+  const bundle = await findAppBundle(extractDir)
+  if (!bundle) {
+    throw new Error('更新包中找不到 ccli.app')
+  }
+  const target = '/Applications/ccli.app'
+  const backup = `/tmp/ccli-app-backup-${Date.now()}.app`
+  if (existsSync(target)) {
+    await movePath(target, backup)
+  }
+  try {
+    await execFileAsync('/usr/bin/ditto', [bundle, target], {
+      cwd: homedir(),
+      env: process.env,
+      timeout: 180_000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true
+    })
+    await execFileAsync(
+      '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister',
+      ['-f', target],
+      {
+        cwd: homedir(),
+        env: process.env,
+        timeout: 30_000,
+        maxBuffer: 1024 * 1024,
+        windowsHide: true
+      }
+    )
+  } catch (error) {
+    if (existsSync(target)) {
+      await movePath(target, `/tmp/ccli-app-failed-${Date.now()}.app`).catch(() => undefined)
+    }
+    if (existsSync(backup)) {
+      await movePath(backup, target).catch(() => undefined)
+    }
+    throw error
+  }
+  sendUpdateProgress({ phase: 'restart', percent: 100, message: '更新完成，正在重启…' })
+  setTimeout(() => {
+    app.relaunch()
+    app.exit(0)
+  }, 600)
+}
+
 function registerIpcHandlers(): void {
   const bridge: Pick<
     CcliBridge,
@@ -926,6 +1065,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle('ccli:check-update', async (event) => {
     assertTrusted(event)
     return checkForUpdates()
+  })
+  ipcMain.handle('ccli:install-update', async (event, url: unknown) => {
+    assertTrusted(event)
+    if (typeof url !== 'string' || !url.trim()) {
+      throw new Error('更新地址无效')
+    }
+    await installUpdate(url.trim())
   })
   ipcMain.handle('ccli:respond-request', async (event, requestId: unknown, result: unknown) => {
     assertTrusted(event)

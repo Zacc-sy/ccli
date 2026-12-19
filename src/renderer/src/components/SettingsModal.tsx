@@ -198,6 +198,16 @@ export function SettingsModal({
 }: SettingsModalProps): JSX.Element {
   const [section, setSection] = useState<SettingsSection>(initialSection)
   const [updateUrl, setUpdateUrl] = useState(settings.updateManifestUrl || '')
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [updateMessage, setUpdateMessage] = useState('')
+  const [updateProgress, setUpdateProgress] = useState(0)
+
+  useEffect(() => {
+    return window.ccli.onUpdateProgress((progress) => {
+      setUpdateMessage(progress.message)
+      setUpdateProgress(progress.percent)
+    })
+  }, [])
 
   useEffect(() => {
     setSection(initialSection)
@@ -530,6 +540,35 @@ export function SettingsModal({
     </>
   )
 
+  const runUpdate = async (): Promise<void> => {
+    if (updateBusy) return
+    setUpdateBusy(true)
+    setUpdateProgress(0)
+    setUpdateMessage('正在检查更新…')
+    try {
+      const result = await window.ccli.checkUpdate()
+      if (!result.hasUpdate) {
+        setUpdateMessage('无更新')
+        window.alert('无更新')
+        return
+      }
+      if (!result.url) {
+        setUpdateMessage('更新包地址缺失')
+        window.alert('更新包地址缺失，请在更新源中填写 url')
+        return
+      }
+      setUpdateMessage(`发现新版本 ${result.latestVersion}，正在下载…`)
+      await window.ccli.installUpdate(result.url)
+      setUpdateMessage('更新完成，正在重启…')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setUpdateMessage(message)
+      window.alert(message)
+    } finally {
+      setUpdateBusy(false)
+    }
+  }
+
   const renderAboutSection = (): JSX.Element => (
     <>
       <div className="settings-section-title">详细信息</div>
@@ -558,7 +597,8 @@ export function SettingsModal({
           在 DSH 中打开
         </button>
       </SettingsRow>
-      <SettingsRow label="更新源" description="填写 update.json / latest-mac.yml 的 URL；留空则无法检查更新">
+      <SettingsRow label="更新源" description="填写 update.json 的 URL；留空则无法检查更新">
+        <div className="settings-update-panel">
         <div className="settings-inline-add">
           <input
             className="settings-control"
@@ -578,21 +618,18 @@ export function SettingsModal({
           <button
             type="button"
             className="button primary"
-            onClick={() => {
-              void window.ccli
-                .checkUpdate()
-                .then((result) => {
-                  window.alert(
-                    result.hasUpdate
-                      ? `发现新版本 ${result.latestVersion}\n${result.notes ?? ''}`
-                      : `当前已是最新版本（${result.currentVersion}）`
-                  )
-                })
-                .catch((error) => window.alert(String(error)))
-            }}
+            onClick={() => void runUpdate()}
+            disabled={updateBusy}
           >
-            检查更新
+            {updateBusy ? '正在更新…' : '检查更新'}
           </button>
+        </div>
+        {updateBusy ? (
+          <div className="update-progress" role="progressbar" aria-valuenow={updateProgress} aria-valuemin={0} aria-valuemax={100}>
+            <div className="update-progress-bar" style={{ width: `${updateProgress}%` }} />
+          </div>
+        ) : null}
+        {updateMessage ? <div className="update-status">{updateMessage}</div> : null}
         </div>
       </SettingsRow>
     </>
