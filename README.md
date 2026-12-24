@@ -1,5 +1,9 @@
 # ccli
 
+[![Release](https://github.com/Zacc-sy/ccli/actions/workflows/release.yml/badge.svg)](https://github.com/Zacc-sy/ccli/actions/workflows/release.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/Zacc-sy/ccli)](https://github.com/Zacc-sy/ccli/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 一个面向本地 Codex CLI 的轻量级桌面工作台（Electron + React + TypeScript）。界面语言为中文，交互风格参考 DeepSeek Harness 的轻量设计。
 
 应用不自己实现模型能力，而是启动本机已安装的 `codex` 可执行文件：
@@ -22,6 +26,8 @@ codex app-server --listen stdio://
 | Linux x64 | `ccli-x.y.z-linux-x86_64.AppImage` / `ccli-x.y.z-linux-amd64.deb` | 实验性 |
 
 前提：本机已安装并登录 Codex CLI（`codex --version` 可用）。ccli 不内置 Codex，也不包含任何模型能力。
+
+每个 Release 附带 `SHA256SUMS.txt`，可在下载目录执行 `shasum -a 256 -c SHA256SUMS.txt`（Linux 用 `sha256sum -c`）校验文件完整性。
 
 安装包没有代码签名，首次打开需要手动放行：
 
