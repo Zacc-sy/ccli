@@ -23,7 +23,7 @@ jobs:
         include:
           - name: mac
             os: macos-latest
-            target: --mac dmg zip --arm64 --x64
+            target: --mac dmg --arm64 --x64
           - name: win
             os: windows-latest
             target: --win nsis --x64
@@ -57,7 +57,6 @@ jobs:
           name: ccli-${{ matrix.name }}
           path: |
             release/*.dmg
-            release/*.zip
             release/*.exe
             release/*.AppImage
             release/*.deb

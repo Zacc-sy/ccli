@@ -20,8 +20,8 @@ codex app-server --listen stdio://
 
 | 平台 | 文件 | 状态 |
 |---|---|---|
-| macOS（Apple Silicon） | `ccli-x.y.z-mac-arm64.dmg` / `.zip` | 主要开发与测试平台 |
-| macOS（Intel） | `ccli-x.y.z-mac-x64.dmg` / `.zip` | 已构建，未实机验证 |
+| macOS（Apple Silicon） | `ccli-x.y.z-mac-arm64.dmg` | 主要开发与测试平台 |
+| macOS（Intel） | `ccli-x.y.z-mac-x64.dmg` | 已构建，未实机验证 |
 | Windows x64 | `ccli-x.y.z-win-x64.exe`（NSIS 安装器） | 实验性 |
 | Linux x64 | `ccli-x.y.z-linux-x86_64.AppImage` / `ccli-x.y.z-linux-amd64.deb` | 实验性 |
 
