@@ -19,7 +19,7 @@ codex app-server --listen stdio://
 | macOS（Apple Silicon） | `ccli-x.y.z-mac-arm64.dmg` / `.zip` | 主要开发与测试平台 |
 | macOS（Intel） | `ccli-x.y.z-mac-x64.dmg` / `.zip` | 已构建，未实机验证 |
 | Windows x64 | `ccli-x.y.z-win-x64.exe`（NSIS 安装器） | 实验性 |
-| Linux x64 | `ccli-x.y.z-linux-x64.AppImage` / `.deb` | 实验性 |
+| Linux x64 | `ccli-x.y.z-linux-x86_64.AppImage` / `ccli-x.y.z-linux-amd64.deb` | 实验性 |
 
 前提：本机已安装并登录 Codex CLI（`codex --version` 可用）。ccli 不内置 Codex，也不包含任何模型能力。
 

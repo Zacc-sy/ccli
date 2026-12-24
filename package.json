@@ -8,7 +8,7 @@
     "url": "git+https://github.com/Zacc-sy/ccli.git"
   },
   "main": "./out/main/index.js",
-  "author": "ccli contributors",
+  "author": "Zacc-sy <Zacc-sy@users.noreply.github.com>",
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",

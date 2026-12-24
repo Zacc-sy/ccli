@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
 import type { AllowedRpcMethod } from '../src/shared/protocol'
 import { validateRpcCall } from '../src/main/rpc-policy'
 
@@ -21,7 +22,7 @@ describe('validateRpcCall — turn/start', () => {
       clientUserMessageId: 'msg-1',
       model: 'gpt-5.1',
       effort: 'high',
-      cwd: '/tmp/project',
+      cwd: resolve('/tmp/project'),
       approvalPolicy: 'on-request',
       sandboxPolicy: { type: 'readOnly', networkAccess: false }
     })
@@ -54,9 +55,9 @@ describe('validateRpcCall — attachments and mentions', () => {
       ]
     })
     expect(result.input).toEqual([
-      { type: 'localImage', path: '/tmp/image.png' },
-      { type: 'skill', name: 'documents', path: '/tmp/SKILL.md' },
-      { type: 'mention', name: 'README.md', path: '/tmp/README.md' }
+      { type: 'localImage', path: resolve('/tmp/image.png') },
+      { type: 'skill', name: 'documents', path: resolve('/tmp/SKILL.md') },
+      { type: 'mention', name: 'README.md', path: resolve('/tmp/README.md') }
     ])
   })
 
@@ -152,7 +153,7 @@ describe('validateRpcCall — thread/start', () => {
       extra: true
     })
     expect(result).toEqual({
-      cwd: '/tmp/project',
+      cwd: resolve('/tmp/project'),
       model: 'gpt-5.1',
       approvalPolicy: 'never',
       sandbox: 'read-only'
@@ -183,7 +184,7 @@ describe('validateRpcCall — thread/list', () => {
     expect(result).toEqual({
       limit: 50,
       cursor: 'abc',
-      cwd: '/tmp/project',
+      cwd: resolve('/tmp/project'),
       searchTerm: 'bug',
       archived: true,
       sortKey: 'updated_at',
@@ -221,7 +222,7 @@ describe('validateRpcCall — plugins', () => {
       forceRefetch: false
     })
     expect(result).toEqual({
-      cwds: ['/tmp/project'],
+      cwds: [resolve('/tmp/project')],
       marketplaceKinds: ['local'],
       forceRefetch: false
     })
@@ -243,7 +244,7 @@ describe('validateRpcCall — plugins', () => {
     expect(() => validateRpcCall('skills/config/write', { path: '/tmp/skill' })).toThrow()
     expect(
       validateRpcCall('skills/config/write', { path: '/tmp/skill', enabled: false })
-    ).toEqual({ path: '/tmp/skill', enabled: false })
+    ).toEqual({ path: resolve('/tmp/skill'), enabled: false })
   })
 
   it('validates MCP status params', () => {

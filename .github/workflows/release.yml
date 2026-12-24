@@ -89,7 +89,7 @@ jobs:
             | macOS Apple Silicon | `ccli-*-mac-arm64.dmg` |
             | macOS Intel | `ccli-*-mac-x64.dmg` |
             | Windows x64 | `ccli-*-win-x64.exe` |
-            | Linux x64 | `ccli-*-linux-x64.AppImage` / `.deb` |
+            | Linux x64 | `ccli-*-linux-x86_64.AppImage` / `ccli-*-linux-amd64.deb` |
 
             安装包未做代码签名，首次打开需手动放行：
 

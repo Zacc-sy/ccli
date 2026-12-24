@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
 import { sanitizeSettings } from '../src/main/settings'
 
 describe('sanitizeSettings', () => {
   it('returns safe defaults for missing values', () => {
     const result = sanitizeSettings({}, '/tmp/default')
-    expect(result.lastCwd).toBe('/tmp/default')
+    expect(result.lastCwd).toBe(resolve('/tmp/default'))
     expect(result.projects).toEqual([])
     expect(result.archivedProjects).toEqual([])
   })
@@ -17,8 +18,8 @@ describe('sanitizeSettings', () => {
       },
       '/tmp/default'
     )
-    expect(result.projects).toEqual(['/tmp/a'])
-    expect(result.archivedProjects).toEqual(['/tmp/b'])
+    expect(result.projects).toEqual([resolve('/tmp/a')])
+    expect(result.archivedProjects).toEqual([resolve('/tmp/b')])
   })
 
   it('rejects non-absolute project paths', () => {
