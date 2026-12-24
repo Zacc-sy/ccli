@@ -8,3 +8,4 @@ build/AppIcon.iconset/
 
 
 .schema-audit-*/
+.codex-schema-check/

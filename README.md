@@ -40,6 +40,8 @@ ccli 是 **Codex CLI 的桌面客户端**，通过 `codex app-server` 的 JSON-R
 要求：Node.js 20+、已安装并登录 Codex CLI（`codex --version` 可用）。
 
 ```bash
+git clone https://github.com/Zacc-sy/ccli.git
+cd ccli
 npm install
 npm run dev          # 开发态（Electron + Vite HMR）
 npm run build        # 类型检查 + 生产构建（输出 out/）
@@ -70,7 +72,7 @@ npm install -g @openai/codex@latest
 
 ### 2. 更新 ccli 本身
 
-项目没有公共发布源，更新方式是重新构建并替换 `/Applications/ccli.app`：
+项目源码托管在 GitHub：<https://github.com/Zacc-sy/ccli>。目前不提供打包好的发布版，更新方式是拉取最新代码后重新构建并替换 `/Applications/ccli.app`：
 
 ```bash
 npm run update:local
@@ -114,7 +116,7 @@ src/renderer/    React 界面
   components/      Sidebar / ChatView / Composer / MessageItem / ToolCards / ApprovalDialog / SettingsModal 等
   lib/             thread-state 状态归约、approval-ui、model-config、format
 scripts/         图标生成脚本
-.codex-schema-check/  Codex app-server 协议类型转储（ts-rs 生成，仅作参考）
+.codex-schema-check/  Codex app-server 协议类型转储（本地用 `codex app-server generate-ts` 生成，不入库，仅作参考）
 tests/           Vitest 单元测试与可选冒烟测试
 ```
 
@@ -139,10 +141,10 @@ model / provider 定义，不修改你的配置文件；供应商与模型在每
 
 ## 已知限制
 
-- 当前仅支持文本消息输入（不含图片/音频上传）。
+- 不支持音频上传（图片与文档附件已支持）。
 - 依赖 Codex CLI 的登录状态与模型可用性；用量限制或网络问题会以通知形式显示在会话中。
 - 打包配置目前只验证了 macOS `dir` 目标；已安装到 `/Applications/ccli.app`。
 
 ## License
 
-MIT
+MIT，详见 [LICENSE](LICENSE)。

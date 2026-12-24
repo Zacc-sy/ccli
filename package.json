@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "A focused desktop GUI for the local Codex CLI, inspired by DeepSeek Harness's lightweight interface.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Zacc-sy/ccli.git"
+  },
   "main": "./out/main/index.js",
   "author": "ccli contributors",
   "license": "MIT",
