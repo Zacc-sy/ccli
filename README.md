@@ -10,6 +10,25 @@ codex app-server --listen stdio://
 
 随后通过 stdio 上的 JSON-RPC（JSONL）与 Codex app-server 通信，把命令行中的会话、流式输出、工具调用和审批流程包装成桌面界面。
 
+## 下载安装
+
+到 [Releases](https://github.com/Zacc-sy/ccli/releases) 下载对应平台的安装包。每次推送 `v*` 标签，GitHub Actions 会自动构建全平台安装包并发布（见 `.github/workflows/release.yml`）：
+
+| 平台 | 文件 | 状态 |
+|---|---|---|
+| macOS（Apple Silicon） | `ccli-x.y.z-mac-arm64.dmg` / `.zip` | 主要开发与测试平台 |
+| macOS（Intel） | `ccli-x.y.z-mac-x64.dmg` / `.zip` | 已构建，未实机验证 |
+| Windows x64 | `ccli-x.y.z-win-x64.exe`（NSIS 安装器） | 实验性 |
+| Linux x64 | `ccli-x.y.z-linux-x64.AppImage` / `.deb` | 实验性 |
+
+前提：本机已安装并登录 Codex CLI（`codex --version` 可用）。ccli 不内置 Codex，也不包含任何模型能力。
+
+安装包没有代码签名，首次打开需要手动放行：
+
+- **macOS**：提示「无法验证」时，打开「系统设置 → 隐私与安全性」点「仍要打开」；或在终端执行 `xattr -cr /Applications/ccli.app`
+- **Windows**：SmartScreen 提示时点「更多信息 → 仍要运行」
+- **Linux**：AppImage 需先 `chmod +x ccli-*.AppImage` 再运行
+
 ## 功能
 
 - 多会话：会话列表、搜索、新建、切换、重命名、置顶、归档/取消归档、删除、压缩上下文、分支、单轮回滚
@@ -35,7 +54,7 @@ codex app-server --listen stdio://
 
 ccli 是 **Codex CLI 的桌面客户端**，通过 `codex app-server` 的 JSON-RPC 协议工作。DeepSeek Harness 使用独立的 ACP（Agent Client Protocol）运行时与插件体系，两者协议不兼容；ccli 不能直接运行 DSH bundle / DSH 插件。设置 → 关于中提供「在 DSH 中打开」按钮，可把当前项目交给本机的 DeepSeek Harness。
 
-## 快速开始
+## 从源码运行
 
 要求：Node.js 20+、已安装并登录 Codex CLI（`codex --version` 可用）。
 
@@ -72,13 +91,17 @@ npm install -g @openai/codex@latest
 
 ### 2. 更新 ccli 本身
 
-项目源码托管在 GitHub：<https://github.com/Zacc-sy/ccli>。目前不提供打包好的发布版，更新方式是拉取最新代码后重新构建并替换 `/Applications/ccli.app`：
+普通用户：到 [Releases](https://github.com/Zacc-sy/ccli/releases) 下载最新安装包覆盖安装。
+
+开发者：在本机重新构建并替换 `/Applications/ccli.app`：
 
 ```bash
 npm run update:local
 ```
 
 该脚本会依次执行：拉取代码（如果有 git remote）→ 安装依赖 → 类型检查 → 单元测试 → 构建 → 打包 → 备份旧 App → 安装到 `/Applications` → 启动。
+
+发布新版本：更新 `package.json` 的 `version` 后推送对应的 `v*` 标签，GitHub Actions 会自动构建 macOS / Windows / Linux 安装包并创建 Release。
 
 也可以手动执行：
 
@@ -143,7 +166,7 @@ model / provider 定义，不修改你的配置文件；供应商与模型在每
 
 - 不支持音频上传（图片与文档附件已支持）。
 - 依赖 Codex CLI 的登录状态与模型可用性；用量限制或网络问题会以通知形式显示在会话中。
-- 打包配置目前只验证了 macOS `dir` 目标；已安装到 `/Applications/ccli.app`。
+- Windows / Linux 构建为实验性，尚未在实机上验证；文档附件抽取（`textutil` / `pdftotext`）与「在 DSH 中打开」仅在 macOS 可用。
 
 ## License
 

@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mac
+            os: macos-latest
+            target: --mac dmg zip --arm64 --x64
+          - name: win
+            os: windows-latest
+            target: --win nsis --x64
+          - name: linux
+            os: ubuntu-latest
+            target: --linux AppImage deb --x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck, build and test
+        run: |
+          npm run build
+          npm test
+
+      - name: Package
+        run: npx electron-builder ${{ matrix.target }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccli-${{ matrix.name }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            ## 安装
+
+            前提：本机已安装并登录 [Codex CLI](https://github.com/openai/codex)（`codex --version` 可用）。
+
+            | 平台 | 文件 |
+            |---|---|
+            | macOS Apple Silicon | `ccli-*-mac-arm64.dmg` |
+            | macOS Intel | `ccli-*-mac-x64.dmg` |
+            | Windows x64 | `ccli-*-win-x64.exe` |
+            | Linux x64 | `ccli-*-linux-x64.AppImage` / `.deb` |
+
+            安装包未做代码签名，首次打开需手动放行：
+
+            - macOS：提示「无法验证」时到「系统设置 → 隐私与安全性」点「仍要打开」，或执行 `xattr -cr /Applications/ccli.app`
+            - Windows：SmartScreen 提示时点「更多信息 → 仍要运行」
+            - Linux：`chmod +x ccli-*.AppImage` 后运行
+
+            Windows / Linux 为实验性构建，尚未在实机上验证。

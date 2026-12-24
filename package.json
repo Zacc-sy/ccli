@@ -52,6 +52,7 @@
       "output": "release",
       "buildResources": "build"
     },
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "files": [
       "out/**/*",
       "package.json"
